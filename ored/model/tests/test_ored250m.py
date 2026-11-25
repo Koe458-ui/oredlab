@@ -36,7 +36,7 @@ def test_250m_config_builds_the_expected_architecture():
 def test_generation_and_api_default_to_250m_checkpoint():
     from ored.inference.generate_cli import DEFAULT_CHECKPOINT as generation_checkpoint
     from ored.inference.predictor import DEFAULT_CHECKPOINT as inference_checkpoint
-    from ored.learning.online import DEFAULT_CHECKPOINT as api_checkpoint
+    from ored.serving.server import DEFAULT_CHECKPOINT as api_checkpoint
 
     expected = "checkpoints/ored250m/best.pt"
     assert generation_checkpoint == inference_checkpoint == api_checkpoint == expected

@@ -41,3 +41,21 @@ Some examples are:
 - Security issues in APIs or database access rules.
 
 If you find something that looks like a security issue but are not sure, you can still report it privately so we can check it.
+
+## Serving the chat model
+
+Chat uses a frozen model for inference on both private and public servers.
+The server loads the selected checkpoint once. Messages and replies cannot
+update weights, create training examples, or write local or remote checkpoints.
+
+From `ored/model`, start the server with `python scripts/serve.py`. It listens
+on `127.0.0.1:8080` and loads `checkpoints/ored250m/best.pt` by default.
+For a network deployment, set `ORED_API_KEY` and pass the intended `--host`.
+Send the key as a bearer token. `GET /health` reports `"mode": "inference"`.
+Chat responses contain `reply` and `model_version`.
+
+Remove the old learning, live-directory, and remote-checkpoint options from
+launch commands when upgrading. To serve updated weights, train offline with
+the existing training scripts and restart the server with the selected
+`--checkpoint`. If an older server learned from public messages, select a
+trusted offline checkpoint when upgrading.

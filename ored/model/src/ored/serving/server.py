@@ -10,16 +10,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-from ored.learning.checkpoints import CheckpointStore
-from ored.learning.online import (
-    DEFAULT_CHECKPOINT,
-    DEFAULT_LIVE_DIR,
-    OnlineLearner,
-    OnlinePolicy,
-    RemoteCheckpoints,
-)
-from ored.learning.store import StoreError
-from ored.learning.supabase_store import SupabaseStore
+import torch
+
+from ored.evaluation.lm_evaluator import load_language_model
+from ored.inference.generator import generate_text
+from ored.inference.predictor import DEFAULT_CHECKPOINT
 from ored.utils.logging_utils import get_logger, section
 
 logger = get_logger(__name__)
@@ -27,8 +22,37 @@ logger = get_logger(__name__)
 MAX_BODY_BYTES = 64 * 1024
 
 
+class ChatModel:
+    def __init__(self, checkpoint: str | Path, device: str) -> None:
+        model, self.tokenizer, cfg, info = load_language_model(checkpoint, device)
+        self.model = model.eval().requires_grad_(False)
+        self.block_size = cfg.data.block_size
+        self.device = info["device"]
+        self.version = cfg.run_name
+
+    @torch.inference_mode()
+    def reply(
+        self, prompt: str, max_new_tokens: int = 160, temperature: float = 0.8
+    ) -> str:
+        written = generate_text(
+            model=self.model,
+            tokenizer=self.tokenizer,
+            prompt=prompt,
+            max_new_tokens=max_new_tokens,
+            block_size=self.block_size,
+            device=self.device,
+            temperature=temperature,
+            stop_on_newline=True,
+        )
+        return (
+            written[len(prompt) :].strip()
+            if written.startswith(prompt)
+            else written.strip()
+        )
+
+
 class OredHandler(BaseHTTPRequestHandler):
-    learner: OnlineLearner | None = None
+    chat: ChatModel
     api_key: str = ""
     lock = threading.Lock()
     protocol_version = "HTTP/1.1"
@@ -56,8 +80,7 @@ class OredHandler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         if self.path.rstrip("/") != "/health":
             return self._send({"error": "Not found"}, 404)
-        stats = self.learner.stats.as_dict() if self.learner else {}
-        self._send({"ok": True, "online": stats})
+        self._send({"ok": True, "mode": "inference"})
 
     def do_POST(self) -> None:
         if not self._authorised():
@@ -80,35 +103,9 @@ class OredHandler(BaseHTTPRequestHandler):
         if not message:
             return self._send({"error": "Empty message"}, 400)
 
-        if self.learner is None:
-            return self._send({"error": "Model not loaded"}, 503)
-
         with self.lock:
-            reply, learned = self.learner.respond(message)
-            stats = self.learner.stats.as_dict()
-
-        self._send(
-            {
-                "reply": reply,
-                "model_version": self.learner.version,
-                "learned": learned.learned,
-                "learned_skipped_because": learned.reason,
-                "loss": learned.loss,
-                "online": stats,
-            }
-        )
-
-
-def build_remote(run_name: str) -> RemoteCheckpoints | None:
-    try:
-        return RemoteCheckpoints(
-            store=SupabaseStore.from_env(),
-            files=CheckpointStore.from_env(),
-            run_name=run_name,
-        )
-    except StoreError as exc:
-        logger.error("remote checkpoints are off: %s", exc)
-        return None
+            reply = self.chat.reply(message)
+        self._send({"reply": reply, "model_version": self.chat.version})
 
 
 class InsecureServerError(RuntimeError):
@@ -129,7 +126,7 @@ def check_exposure(host: str, api_key: str, allow_no_key: bool) -> None:
         return
     raise InsecureServerError(
         f"refusing to listen on {host} without ORED_API_KEY: anyone who can reach this port could "
-        f"chat with Ored and, with learning on, train it. Set ORED_API_KEY (the same value as the "
+        f"chat with Ored. Set ORED_API_KEY (the same value as the "
         f"Worker secret), listen on 127.0.0.1, or pass --insecure-no-key to accept the risk."
     )
 
@@ -139,47 +136,26 @@ def build_server(
     port: int,
     checkpoint: str,
     device: str,
-    policy: OnlinePolicy,
-    live_dir: str,
     api_key: str,
-    remote: RemoteCheckpoints | None = None,
 ) -> ThreadingHTTPServer:
-    if remote is not None:
-        live = Path(live_dir) / "live.pt"
-        if not live.exists():
-            try:
-                if remote.pull(live):
-                    checkpoint = str(live)
-                    logger.info("pulled the live checkpoint from Supabase")
-            except StoreError as exc:
-                logger.error("live checkpoint not pulled: %s", exc)
-        else:
-            checkpoint = str(live)
+    class Handler(OredHandler):
+        pass
 
-    OredHandler.learner = OnlineLearner.from_checkpoint(
-        path=checkpoint, device=device, policy=policy, live_dir=live_dir, remote=remote
-    )
-    OredHandler.api_key = api_key
-    return ThreadingHTTPServer((host, port), OredHandler)
+    Handler.chat = ChatModel(checkpoint, device)
+    Handler.api_key = api_key
+    return ThreadingHTTPServer((host, port), Handler)
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Serve Ored and learn from every message it is sent.",
+        description="Serve Ored chat in inference mode.",
         epilog="Point ORED_API_URL at this server. ORED_API_KEY is read from the environment.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    parser.add_argument("--host", default="0.0.0.0")
+    parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8080)
     parser.add_argument("--checkpoint", default=DEFAULT_CHECKPOINT)
-    parser.add_argument("--live-dir", default=DEFAULT_LIVE_DIR)
     parser.add_argument("--device", default="auto", choices=["auto", "cpu", "cuda"])
-    parser.add_argument("--learning-rate", type=float, default=1e-5)
-    parser.add_argument("--steps-per-message", type=int, default=1)
-    parser.add_argument("--save-every", type=int, default=25)
-    parser.add_argument("--no-learning", action="store_true")
-    parser.add_argument("--remote-checkpoints", action="store_true")
-    parser.add_argument("--run-name", default="live")
     parser.add_argument(
         "--insecure-no-key",
         action="store_true",
@@ -194,34 +170,17 @@ def main(argv: list[str] | None = None) -> int:
         logger.error(str(exc))
         return 2
 
-    policy = OnlinePolicy(
-        learning_rate=args.learning_rate,
-        steps_per_message=args.steps_per_message,
-        save_every=args.save_every,
-    )
-    if args.no_learning:
-        policy.enabled = False
-        policy.save_every = 0
-
-    remote = build_remote(args.run_name) if args.remote_checkpoints else None
-
     server = build_server(
         host=args.host,
         port=args.port,
         checkpoint=args.checkpoint,
         device=args.device,
-        policy=policy,
-        live_dir=args.live_dir,
         api_key=api_key,
-        remote=remote,
     )
 
     logger.info(section("ORED AI -- SERVING"))
     logger.info(f"listening on {args.host}:{args.port}")
     logger.info(f"base checkpoint : {args.checkpoint}")
-    logger.info(f"live checkpoint : {args.live_dir}/live.pt")
-    logger.info(f"supabase        : {'on' if remote else 'off'}")
-    logger.info(f"learning        : {'on (redacted)' if policy.enabled else 'off'}")
     logger.info(f"api key         : {'required' if api_key else 'NOT SET'}")
 
     try:
@@ -229,8 +188,6 @@ def main(argv: list[str] | None = None) -> int:
     except KeyboardInterrupt:
         pass
     finally:
-        if OredHandler.learner is not None and policy.save_every:
-            OredHandler.learner.save()
         server.server_close()
     return 0
 

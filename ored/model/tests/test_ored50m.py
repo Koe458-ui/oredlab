@@ -1351,9 +1351,9 @@ def test_evaluate_and_generate_read_a_best(trained_50m, caplog):
     assert "val loss" in caplog.text
 
 
-def test_generate_and_the_online_learner_read_a_best(trained_50m, tmp_path, caplog):
+def test_generate_and_chat_read_a_best(trained_50m, caplog):
     from ored.inference.generate_cli import main as generate_main
-    from ored.learning.online import OnlineLearner, OnlinePolicy
+    from ored.serving.server import ChatModel
 
     _, best = trained_50m
     caplog.set_level("INFO")
@@ -1372,15 +1372,6 @@ def test_generate_and_the_online_learner_read_a_best(trained_50m, tmp_path, capl
         )
         == 0
     )
-    learner = OnlineLearner.from_checkpoint(
-        best, device="cpu", policy=OnlinePolicy(), live_dir=tmp_path / "live"
-    )
-    reply, _ = learner.respond("the quick brown fox jumps over a lazy dog")
-    assert isinstance(reply, str)
-    saved = learner.save()
-    assert (
-        OnlineLearner.from_checkpoint(
-            saved, device="cpu", policy=OnlinePolicy(), live_dir=tmp_path / "again"
-        ).tokenizer.vocab_size
-        == 320
-    )
+    chat = ChatModel(best, device="cpu")
+    assert chat.tokenizer.vocab_size == 320
+    assert isinstance(chat.reply("the quick brown fox", max_new_tokens=8), str)

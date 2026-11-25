@@ -584,22 +584,12 @@ def test_save_as_history_and_live(tiny_corpus):
         place_checkpoint(tiny_corpus, d / "base.pt", "live")
 
 
-def test_merge_live_from_an_online_session(tiny_corpus, tmp_path, capsys):
+def test_merge_live_from_an_offline_run(tiny_corpus, tmp_path, capsys):
     from ored.learning.checkpoint_cli import main as cli_main
-    from ored.learning.online import OnlineLearner, OnlinePolicy
 
     tiny_corpus.training.epochs = 1
     Trainer(tiny_corpus).fit()
-    best = tiny_corpus.checkpoint_dir / "best.pt"
-    learner = OnlineLearner.from_checkpoint(
-        best,
-        device="cpu",
-        live_dir=tmp_path / "live",
-        policy=OnlinePolicy(learning_rate=1e-3, save_every=0),
-    )
-    for _ in range(3):
-        learner.learn("the small cat sees the red dog .")
-    live = learner.save()
+    live = tiny_corpus.checkpoint_dir / "live.pt"
 
     import yaml
 
