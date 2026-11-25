@@ -8,9 +8,7 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
-import test_online
 import test_training_data
-import torch
 from ored.config import load_config
 from ored.data.snapshot import (
     SnapshotError,
@@ -22,43 +20,37 @@ from ored.data.training_data import Selection
 from ored.distributed.checkpoint import safe_file_name
 from ored.learning import InMemoryStore
 from ored.learning.candidates import redact
-from ored.learning.online import OnlineResult
 from ored.learning.supabase_store import SupabaseStore
 from ored.serving.server import InsecureServerError, OredHandler, check_exposure
 from ored.training.trainer import main as train_main
 from test_checkpoint_store import FakeBucket
 from test_training_data import CONFIG, row, synthetic_rows
 
-learner = test_online.learner
 cfg = test_training_data.cfg
 store = test_training_data.store
 
 KEY = "unit-test-key-not-a-real-secret"
 
 
-class EchoLearner:
+class EchoChat:
     version = "test"
 
-    class stats:
-        @staticmethod
-        def as_dict():
-            return {"seen": 0}
-
-    def respond(self, message):
-        return "echo", OnlineResult(False, "learning is off")
+    def reply(self, message):
+        return "echo"
 
 
 @pytest.fixture()
 def server():
-    OredHandler.learner = EchoLearner()
-    OredHandler.api_key = KEY
-    httpd = ThreadingHTTPServer(("127.0.0.1", 0), OredHandler)
+    class Handler(OredHandler):
+        chat = EchoChat()
+        api_key = KEY
+
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     thread = threading.Thread(target=httpd.serve_forever, daemon=True)
     thread.start()
     yield f"http://127.0.0.1:{httpd.server_address[1]}"
     httpd.shutdown()
-    OredHandler.learner = None
-    OredHandler.api_key = ""
+    httpd.server_close()
 
 
 def request(url, body=b'{"message": "hello"}', token=None, method="POST", headers=None):
@@ -91,7 +83,7 @@ def test_model_server_rejects_bad_bodies(server):
     assert request(server, body=b'{"message": ""}', token=KEY)[0] == 400
     assert request(server, body=b"x" * (64 * 1024 + 1), token=KEY)[0] == 400
     status, body = request(server + "/health", method="GET")
-    assert status == 200 and set(body) == {"ok", "online"}
+    assert status == 200 and body == {"ok": True, "mode": "inference"}
     assert request(server + "/../../etc/passwd", method="GET")[0] == 404
 
 
@@ -106,42 +98,10 @@ def test_model_server_refuses_to_run_open_to_the_network():
     check_exposure("0.0.0.0", "", allow_no_key=True)
 
 
-def test_online_learning_never_sees_credentials(learner, monkeypatch):
-    seen = []
-    monkeypatch.setattr(
-        learner, "_step", lambda ids: seen.append(learner.tokenizer.decode(ids)) or 1.0
-    )
+def test_candidate_redaction_masks_credentials():
     secret = "sb_secret_" + "A" * 30
-    learner.policy.min_known_ratio = 0.0
-    learner.learn(f"the cat sees {secret} and mail bob@example.com please")
-    assert seen and all(secret not in s and "bob@example.com" not in s for s in seen)
-    assert redact(secret)[1]
-
-
-def test_no_learning_really_means_no_learning(learner):
-    learner.policy.enabled = False
-    before = [p.detach().clone() for p in learner.model.parameters()]
-    result = learner.learn("the small cat sees the red dog .")
-    assert not result.learned and result.reason == "learning is off"
-    assert all(torch.equal(b, a) for b, a in zip(before, learner.model.parameters()))
-
-
-def test_serve_no_learning_flag_turns_learning_off(monkeypatch):
-    from ored.serving import server as serving
-
-    captured = {}
-
-    def fake_build_server(**kwargs):
-        captured.update(kwargs)
-        raise SystemExit(0)
-
-    monkeypatch.setattr(serving, "build_server", fake_build_server)
-    monkeypatch.setenv("ORED_API_KEY", KEY)
-    with pytest.raises(SystemExit):
-        serving.main(["--no-learning"])
-    assert captured["policy"].enabled is False
-    monkeypatch.delenv("ORED_API_KEY")
-    assert serving.main(["--host", "0.0.0.0"]) == 2
+    cleaned, changed = redact(f"{secret} and bob@example.com")
+    assert changed and secret not in cleaned and "bob@example.com" not in cleaned
 
 
 def test_downloaded_snapshot_cannot_name_files_outside_its_folder(store, cfg, tmp_path):
@@ -316,3 +276,79 @@ def test_launcher_passes_hostile_values_as_single_arguments():
         isinstance(command, list) and hostile in command and "run_name=x;id" in command
     )
     assert f"--rdzv-id={hostile}" in command
+
+
+def test_http_chat_preserves_weights_and_checkpoints(
+    tiny_corpus, tmp_path, monkeypatch
+):
+    import torch
+    from ored.serving import server as serving
+    from ored.training.trainer import Trainer
+
+    tiny_corpus.training.epochs = 1
+    Trainer(tiny_corpus).fit()
+    checkpoint = tiny_corpus.checkpoint_dir / "best.pt"
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("ORED_API_KEY", KEY)
+
+    def checkpoint_files():
+        return {p: p.read_bytes() for p in tmp_path.rglob("*.pt")}
+
+    files_before = checkpoint_files()
+    build_server = serving.build_server
+    instances = []
+    ready = threading.Event()
+
+    def capture_server(**kwargs):
+        httpd = build_server(**kwargs)
+        instances.append(httpd)
+        ready.set()
+        return httpd
+
+    monkeypatch.setattr(serving, "build_server", capture_server)
+    thread = threading.Thread(
+        target=serving.main,
+        args=(["--checkpoint", str(checkpoint), "--device", "cpu", "--port", "0"],),
+        daemon=True,
+    )
+    thread.start()
+    assert ready.wait(timeout=10)
+    httpd = instances[0]
+    model = httpd.RequestHandlerClass.chat.model
+    weights_before = {k: v.clone() for k, v in model.state_dict().items()}
+    modes = []
+
+    def record_mode(module, inputs):
+        modes.append((module.training, torch.is_inference_mode_enabled()))
+
+    hook = model.register_forward_pre_hook(record_mode)
+    try:
+        assert all(not p.requires_grad for p in model.parameters())
+        url = f"http://127.0.0.1:{httpd.server_port}/chat"
+        for _ in range(26):  # Cross the former autosave interval.
+            status, body = request(
+                url,
+                body=b'{"message":"the small cat sees the red dog .","learn":true}',
+                token=KEY,
+            )
+            assert status == 200 and isinstance(body["reply"], str)
+        assert modes and set(modes) == {(False, True)}
+        assert all(p.grad is None for p in model.parameters())
+        for key, value in model.state_dict().items():
+            assert torch.equal(value, weights_before[key]), key
+    finally:
+        hook.remove()
+        httpd.shutdown()
+        thread.join(timeout=10)
+    assert not thread.is_alive()
+    assert checkpoint_files() == files_before
+
+
+@pytest.mark.parametrize("host", ["127.0.0.1", "0.0.0.0"])
+@pytest.mark.parametrize("flag", ["--steps-per-message=1", "--remote-checkpoints"])
+def test_server_rejects_chat_learning_options(host, flag):
+    from ored.serving.server import main
+
+    with pytest.raises(SystemExit) as exc:
+        main(["--host", host, flag])
+    assert exc.value.code == 2

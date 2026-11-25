@@ -24,12 +24,7 @@ class VocabReport:
     symbols: str
     known_ratio: float
     unknown_characters: list[str]
-    min_known_ratio: float
     unseen_words: list[str] | None = None
-
-    @property
-    def learnable(self) -> bool:
-        return self.known_ratio >= self.min_known_ratio
 
     def format(self) -> str:
         lines = [
@@ -39,15 +34,6 @@ class VocabReport:
         ]
         if self.unseen_words is not None:
             lines.append(f"words not seen : {self.unseen_words or 'none'}")
-        verdict = (
-            "YES"
-            if self.learnable
-            else (
-                f"NO -- below {self.min_known_ratio:.0%}, the server skips it "
-                f"as outside the vocabulary"
-            )
-        )
-        lines.append(f"online learning: {verdict}")
         return "\n".join(lines)
 
 
@@ -61,13 +47,8 @@ def corpus_words(directory: str | Path, split: str = "train") -> set:
 def inspect(
     tokenizer: Tokenizer,
     text: str,
-    min_known_ratio: float | None = None,
     known_words: set | None = None,
 ) -> VocabReport:
-    if min_known_ratio is None:
-        from ored.learning.online import OnlinePolicy
-
-        min_known_ratio = OnlinePolicy().min_known_ratio
     ids = tokenizer.encode(text)
     unknown = sorted(
         {c for c in set(text) if not all(map(tokenizer.is_known, tokenizer.encode(c)))}
@@ -87,7 +68,6 @@ def inspect(
         symbols=symbols,
         known_ratio=ratio,
         unknown_characters=unknown,
-        min_known_ratio=min_known_ratio,
         unseen_words=unseen,
     )
 
@@ -98,7 +78,7 @@ def tokenizer_from_checkpoint(path: str | Path) -> Tokenizer:
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Show what a checkpoint can read, and whether it would learn from a message.",
+        description="Show tokenizer coverage for the supplied text.",
         epilog="Examples:\n"
         "  python scripts/vocab.py\n"
         '  python scripts/vocab.py --text "what is a human ?"\n'

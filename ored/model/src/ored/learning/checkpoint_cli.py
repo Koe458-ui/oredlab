@@ -50,7 +50,7 @@ only: the service key must never reach a browser or phone app).
   resume-live --config ...     continue training from live
   save FILE --as live|best|history --config ...
                                put a file into this run's role (best only if better)
-  merge-live --config ...      online session's live.pt -> best.pt, if it validates better
+  merge-live --config ...      run's live.pt -> best.pt, if it validates better
   export     --run ored_v2     inference-only copy of the current best
   duplicates [--apply]         byte-identical rows (report; --apply removes extras)
   cleanup-history --run R --keep N [--apply]
@@ -621,7 +621,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser(
         "merge-live",
-        help="make the online session's live.pt the best if it validates better",
+        help="make the run's live.pt the best if it validates better",
     )
     p.add_argument("--live", default="checkpoints/live/live.pt")
     p.add_argument("--force", action="store_true")
