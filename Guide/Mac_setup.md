@@ -1,3 +1,5 @@
+# setup for mac os
+
 # macOS training setup
 
 Run these commands in order in one Terminal window, replacing `YOUR_...` placeholders with your own values. On macOS, the current trainer supports CPU training only, and the batch-size probe requires CUDA.
