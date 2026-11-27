@@ -1,6 +1,4 @@
-## Set up for linux
-
-# Linux training setup
+## Set up for linux 
 
 Run the commands in order in one Bash terminal. Replace each `YOUR_...` placeholder with your own value, and use your private environment files for credentials.
 
