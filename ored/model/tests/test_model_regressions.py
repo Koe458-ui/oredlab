@@ -114,7 +114,6 @@ def test_standard_accumulation_matches_full_batch_with_partial_tail(tiny_corpus)
     cfg2.data.batch_size = 6
     cfg2.training.grad_accum_steps = 1
     full = Trainer(cfg2)
-    # Force a final accumulation group with unequal micro-batch sizes.
     dataset = torch.utils.data.Subset(small.datasets["train"], range(11))
     for trainer, size in ((small, 3), (full, 6)):
         trainer.loaders["train"] = torch.utils.data.DataLoader(dataset, batch_size=size)
