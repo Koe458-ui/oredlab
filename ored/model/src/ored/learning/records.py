@@ -106,6 +106,9 @@ class LearningCandidate:
     review_note: str = ""
     created_at: str = field(default_factory=now)
 
+    def __post_init__(self) -> None:
+        self.status = CandidateStatus(self.status)
+
 
 @dataclass
 class TrainingExample:

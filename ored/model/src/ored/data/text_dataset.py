@@ -17,6 +17,8 @@ class TextDataset(Dataset):
         stride: int,
         characters: int | None = None,
     ) -> None:
+        if block_size < 1 or stride < 1:
+            raise ValueError("block_size and stride must be >= 1")
         if token_ids.dim() != 1:
             raise ValueError(
                 f"expected a 1-D tensor of ids, got {tuple(token_ids.shape)}"
@@ -34,7 +36,7 @@ class TextDataset(Dataset):
         self.stride = stride
 
         last_start = token_ids.numel() - block_size - 1
-        self.starts: list[int] = list(range(0, last_start + 1, stride))
+        self.starts = range(0, last_start + 1, stride)
 
     def __len__(self) -> int:
         return len(self.starts)
@@ -61,11 +63,13 @@ class TextDataset(Dataset):
         )
 
 
-def build_text_datasets(cfg: Config) -> tuple[dict[str, TextDataset], Tokenizer]:
+def build_text_datasets(
+    cfg: Config, tokenizer: Tokenizer | None = None
+) -> tuple[dict[str, TextDataset], Tokenizer]:
     directory = corpus_directory(cfg)
     texts = {split: read_corpus(directory, split) for split in SPLITS}
 
-    tokenizer = build_tokenizer(
+    tokenizer = tokenizer or build_tokenizer(
         cfg.data.tokenizer, texts["train"], vocab_size=cfg.data.vocab_size
     )
 

@@ -123,7 +123,27 @@ class SupabaseStore:
         path = "/" + self._table(record_type) + "?select=*"
         if query:
             path += "&" + query
-        return [self._build(record_type, row) for row in self._call("GET", path)]
+        options = dict(urllib.parse.parse_qsl(query))
+        if "limit" in options:
+            return [self._build(record_type, row) for row in self._call("GET", path)]
+        if "order" not in options:
+            path += "&order=id.asc"
+        else:
+            order = options["order"]
+            path = path.replace("order=" + order, "order=" + order + ",id.asc")
+        found: list[T] = []
+        seen: set[str] = set()
+        while True:
+            rows = self._call("GET", path + f"&limit={PAGE_SIZE}&offset={len(found)}")
+            if not rows:
+                return found
+            for row in rows:
+                if row["id"] in seen:
+                    raise StoreError(
+                        "paged query repeated a row; retry against a stable dataset"
+                    )
+                seen.add(row["id"])
+                found.append(self._build(record_type, row))
 
     @staticmethod
     def _build(record_type: type[T], row: dict[str, Any]) -> T:

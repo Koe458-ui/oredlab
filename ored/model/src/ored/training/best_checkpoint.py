@@ -3,6 +3,7 @@ from __future__ import annotations
 import gc
 import math
 import os
+import uuid
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -46,8 +47,16 @@ class BestCheckpoint:
         return self.directory / FILENAME
 
     def remove_temporaries(self) -> None:
+        if os.name != "posix":
+            return
         for stale in self.directory.glob(f"{FILENAME}.tmp-*"):
-            stale.unlink(missing_ok=True)
+            try:
+                pid = int(stale.name.split(".tmp-", 1)[1].split("-", 1)[0])
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                stale.unlink(missing_ok=True)
+            except (ValueError, PermissionError):
+                continue
 
     def is_better(self, value: float) -> bool:
         if value is None or not math.isfinite(value):
@@ -90,7 +99,7 @@ class BestCheckpoint:
             gc.collect()
 
     def save(self, payload: dict[str, Any]) -> Path:
-        tmp = self.directory / f"{FILENAME}.tmp-{os.getpid()}"
+        tmp = self.directory / f"{FILENAME}.tmp-{os.getpid()}-{uuid.uuid4().hex}"
         try:
             self._write(payload, tmp)
             self._validate(tmp, payload)
@@ -100,10 +109,13 @@ class BestCheckpoint:
             raise
         return self.path
 
-    def load(self, map_location: Any = "cpu") -> dict[str, Any]:
-        if not self.path.is_file():
-            raise BestCheckpointError(f"no checkpoint at {self.path}")
-        payload = torch.load(self.path, map_location=map_location, weights_only=True)
+    def load(
+        self, map_location: Any = "cpu", path: str | Path | None = None
+    ) -> dict[str, Any]:
+        path = Path(path) if path is not None else self.path
+        if not path.is_file():
+            raise BestCheckpointError(f"no checkpoint at {path}")
+        payload = torch.load(path, map_location=map_location, weights_only=True)
         if not isinstance(payload, dict) or payload.get("schema") != CHECKPOINT_SCHEMA:
             raise BestCheckpointError(
                 f"{self.path} is not an {CHECKPOINT_SCHEMA} checkpoint (an older Ored model's "

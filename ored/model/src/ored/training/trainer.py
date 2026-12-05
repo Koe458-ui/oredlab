@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import time
+from contextlib import nullcontext
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -12,6 +14,7 @@ from torch import nn
 from torch.utils.data import DataLoader
 
 from ored.config import Config, load_config
+from ored.training import gpu
 from ored.training.checkpoints import CheckpointManager, capture_rng, restore_rng
 from ored.training.metrics import MetricAccumulator
 from ored.training.schedules import build_schedule
@@ -74,6 +77,9 @@ class Trainer:
 
         set_seed(cfg.seed, cfg.deterministic)
         self.device = self._select_device()
+        gpu.configure_backends(cfg.training.tf32, self.device)
+        self.precision = gpu.resolve_precision(cfg.training.precision, self.device)
+        self.scaler = gpu.make_scaler(self.precision.use_scaler)
 
         self.task = build_task(cfg)
 
@@ -94,7 +100,9 @@ class Trainer:
         self.forward_model = self._wrap_model(self.model)
 
         self.schedule = build_schedule(cfg.training.scheduler)
-        self.steps_per_epoch = max(1, len(self.loaders["train"]))
+        self.steps_per_epoch = math.ceil(
+            len(self.loaders["train"]) / cfg.training.grad_accum_steps
+        )
         self.total_steps = self.steps_per_epoch * cfg.training.epochs
         self.global_step = 0
         self.current_lr = cfg.training.learning_rate
@@ -159,7 +167,7 @@ class Trainer:
         }
 
     def _warm_start(self, path: str) -> None:
-        payload = load_checkpoint(path, map_location=self.device)
+        payload = load_checkpoint(path, map_location="cpu")
         check_compatible(payload, self.model, path=path, tokenizer=self._tokenizer())
         load_model_state(self.model, payload["model_state_dict"], path)
         if payload.get("optimizer_state_dict") is not None:
@@ -167,7 +175,7 @@ class Trainer:
         self.resumed_from = f"{path} (warm start from epoch {payload.get('epoch')})"
 
     def _resume_live(self) -> None:
-        payload = self.checkpoints.load_live_checkpoint(map_location=self.device)
+        payload = self.checkpoints.load_live_checkpoint(map_location="cpu")
         path = payload["_path"]
         check_compatible(
             payload,
@@ -178,6 +186,8 @@ class Trainer:
         )
         load_model_state(self.model, payload["model_state_dict"], path)
         self.optimizer.load_state_dict(payload["optimizer_state_dict"])
+        if payload.get("scaler_state_dict"):
+            self.scaler.load_state_dict(payload["scaler_state_dict"])
         self._log_config_drift(payload.get("config") or {})
 
         self._restore_loop_state(payload, payload.get("rng_state"), path)
@@ -224,7 +234,7 @@ class Trainer:
             self.start_epoch = self.epoch
             self.batch_in_epoch = int(state.get("batch_in_epoch", 0))
             if state.get("epoch_generator_state") is not None:
-                self.generator.set_state(state["epoch_generator_state"])
+                self.generator.set_state(state["epoch_generator_state"].cpu())
             self._resume_rng = rng_state
             sums = (
                 train_sums
@@ -284,6 +294,7 @@ class Trainer:
             "global_step": self.global_step,
             "metrics": {k: v for k, v in metrics.items() if k != "epoch"},
             "optimizer": self.optimizer,
+            "scaler": self.scaler,
             "scheduler_state": {
                 "name": cfg.scheduler,
                 "current_lr": self.current_lr,
@@ -312,33 +323,51 @@ class Trainer:
             self.epoch_generator_state = self.generator.get_state()
         self.epoch_complete = False
 
-        for index, batch in enumerate(self.loaders["train"]):
+        loader = self.loaders["train"]
+        accum = self.cfg.training.grad_accum_steps
+        if skip % accum and skip != len(loader):
+            raise ValueError("cannot resume inside a gradient accumulation group")
+        self.optimizer.zero_grad(set_to_none=True)
+        group_examples = 0
+        for index, batch in enumerate(loader):
             if index < skip:
                 continue
             if self._resume_rng is not None:
                 restore_rng(self._resume_rng)
                 self._resume_rng = None
 
+            boundary = (index + 1) % accum == 0 or index + 1 == len(loader)
+            no_sync = getattr(self.forward_model, "no_sync", None)
+            sync = no_sync() if not boundary and callable(no_sync) else nullcontext()
+            with sync:
+                with self.precision.autocast(self.device):
+                    loss, extra, batch_size = self.task.compute_loss(
+                        self.forward_model, batch, self.device
+                    )
+                self.scaler.scale(loss * batch_size).backward()
+            group_examples += batch_size
+            self.batch_in_epoch = index + 1
+            self.train_metrics.update(batch_size=batch_size, loss=loss.item(), **extra)
+            if not boundary:
+                continue
+
             self._apply_learning_rate()
-
-            self.optimizer.zero_grad(set_to_none=True)
-
-            loss, extra, batch_size = self.task.compute_loss(
-                self.forward_model, batch, self.device
-            )
-
-            loss.backward()
-
+            self.scaler.unscale_(self.optimizer)
+            for param in self.model.parameters():
+                if param.grad is not None:
+                    param.grad.div_(group_examples)
             if self.cfg.training.grad_clip and self.cfg.training.grad_clip > 0:
                 nn.utils.clip_grad_norm_(
-                    self.model.parameters(), self.cfg.training.grad_clip
+                    self.model.parameters(),
+                    self.cfg.training.grad_clip,
+                    error_if_nonfinite=not self.precision.use_scaler,
                 )
-
-            self.optimizer.step()
+            updated = gpu.optimizer_step(self.scaler, self.optimizer)
+            self.optimizer.zero_grad(set_to_none=True)
+            group_examples = 0
+            if not updated:
+                continue
             self.global_step += 1
-            self.batch_in_epoch = index + 1
-
-            self.train_metrics.update(batch_size=batch_size, loss=loss.item(), **extra)
 
             if self.checkpoints.history_due(step=self.global_step):
                 self.checkpoints.save_history_checkpoint(
@@ -374,9 +403,10 @@ class Trainer:
         metrics = MetricAccumulator()
 
         for batch in loader:
-            loss, extra, batch_size = self.task.compute_loss(
-                self.model, batch, self.device
-            )
+            with self.precision.autocast(self.device):
+                loss, extra, batch_size = self.task.compute_loss(
+                    self.model, batch, self.device
+                )
             metrics.update(batch_size=batch_size, loss=loss.item(), **extra)
 
         return metrics.compute()

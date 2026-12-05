@@ -204,6 +204,7 @@ class _Writer:
     longest: int = 0
     over_block: int = 0
     same_input: Counter = field(default_factory=Counter)
+    input_splits: dict[str, str] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         self.directory.mkdir(parents=True, exist_ok=True)
@@ -229,6 +230,14 @@ class _Writer:
         text = format_record(record)
         group = group_key(record)
         split = split_of(group, self.seed, self.fractions)
+        from ored.data.training_data import normal_text
+
+        key = hashlib.sha256(normal_text(record.input).casefold().encode()).hexdigest()
+        previous = self.input_splits.setdefault(key, split)
+        if previous != split:
+            raise SnapshotError(
+                "the same input belongs to different splits; correct its metadata.group"
+            )
         group_hash = hashlib.sha256(group.encode("utf-8")).hexdigest()[:16]
         text_hash = hashlib.sha256(text.encode("utf-8")).hexdigest()
 

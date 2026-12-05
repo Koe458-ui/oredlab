@@ -5,7 +5,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from ored.learning.records import TrainingExample
+from ored.data.training_data import normal_text
+from ored.learning.records import CandidateStatus, TrainingExample
 from ored.learning.store import LearningStore
 
 DEFAULT_EXPORT_DIR = "data/processed/learning"
@@ -49,11 +50,38 @@ class DatasetReport:
 
 
 def _split(
-    examples: Sequence[TrainingExample], val_fraction: float
+    examples: Sequence[TrainingExample], val_fraction: float, sources: dict[str, str]
 ) -> dict[str, list[TrainingExample]]:
     ordered = sorted(examples, key=lambda e: e.id)
-    cut = max(1, round(len(ordered) * (1.0 - val_fraction)))
-    return {"train": ordered[:cut], "val": ordered[cut:]}
+    parents = list(range(len(ordered)))
+
+    def root(i: int) -> int:
+        while parents[i] != i:
+            parents[i] = parents[parents[i]]
+            i = parents[i]
+        return i
+
+    seen: dict[str, int] = {}
+    for i, example in enumerate(ordered):
+        for key in (
+            "conversation:" + sources[example.candidate_id],
+            "prompt:" + normal_text(example.prompt).casefold(),
+        ):
+            if key in seen:
+                parents[root(i)] = root(seen[key])
+            else:
+                seen[key] = i
+    groups: dict[int, list[TrainingExample]] = {}
+    for i, example in enumerate(ordered):
+        groups.setdefault(root(i), []).append(example)
+    if len(groups) < 2:
+        raise DatasetError("need at least two independent conversation/prompt groups")
+    target = max(1, round(len(ordered) * val_fraction))
+    val: list[TrainingExample] = []
+    train: list[TrainingExample] = []
+    for i, rows in enumerate(groups.values()):
+        (val if len(val) < target and i < len(groups) - 1 else train).extend(rows)
+    return {"train": train, "val": val}
 
 
 def export(
@@ -63,7 +91,13 @@ def export(
     candidate_lookup: dict[str, str] | None = None,
 ) -> DatasetReport:
     spec.validate()
-    examples = store.examples(spec.tag)
+    candidates = {c.id: c for c in store.candidates()}
+    examples = [
+        e
+        for e in store.examples(spec.tag)
+        if e.candidate_id in candidates
+        and candidates[e.candidate_id].status == CandidateStatus.APPROVED
+    ]
 
     if len(examples) < spec.min_examples:
         raise DatasetError(
@@ -71,7 +105,10 @@ def export(
             f"below the {spec.min_examples} this dataset requires"
         )
 
-    lookup = candidate_lookup or {}
+    lookup = {c.id: c.conversation_id for c in candidates.values()}
+    lookup.update(candidate_lookup or {})
+    if any(e.candidate_id not in lookup for e in examples):
+        raise DatasetError("an example has no source conversation")
     sources = {lookup.get(e.candidate_id, e.candidate_id) for e in examples}
     if len(sources) < spec.min_conversations:
         raise DatasetError(
@@ -79,7 +116,7 @@ def export(
             f"below the {spec.min_conversations} this dataset requires"
         )
 
-    parts = _split(examples, spec.val_fraction)
+    parts = _split(examples, spec.val_fraction, lookup)
     if not parts["val"]:
         raise DatasetError("the split left no validation examples")
 

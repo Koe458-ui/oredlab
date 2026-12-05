@@ -9,9 +9,11 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import torch
 
+from ored.data.training_data import prompt_for
 from ored.evaluation.lm_evaluator import load_language_model
 from ored.inference.generator import generate_text
 from ored.inference.predictor import DEFAULT_CHECKPOINT
@@ -37,18 +39,14 @@ class ChatModel:
         written = generate_text(
             model=self.model,
             tokenizer=self.tokenizer,
-            prompt=prompt,
+            prompt=prompt_for(prompt),
             max_new_tokens=max_new_tokens,
             block_size=self.block_size,
             device=self.device,
             temperature=temperature,
-            stop_on_newline=True,
+            continuation_only=True,
         )
-        return (
-            written[len(prompt) :].strip()
-            if written.startswith(prompt)
-            else written.strip()
-        )
+        return written.strip()
 
 
 class OredHandler(BaseHTTPRequestHandler):
@@ -61,11 +59,13 @@ class OredHandler(BaseHTTPRequestHandler):
         logger.info("%s - %s", self.address_string(), fmt % args)
 
     def _send(self, payload: dict[str, Any], status: int = 200) -> None:
+        self.close_connection = True
         body = json.dumps(payload).encode("utf-8")
         self.send_response(status)
         self.send_header("content-type", "application/json")
         self.send_header("content-length", str(len(body)))
         self.send_header("cache-control", "no-store")
+        self.send_header("connection", "close")
         self.end_headers()
         self.wfile.write(body)
 
@@ -78,14 +78,24 @@ class OredHandler(BaseHTTPRequestHandler):
         )
 
     def do_GET(self) -> None:
-        if self.path.rstrip("/") != "/health":
+        if urlsplit(self.path).path.rstrip("/") != "/health":
             return self._send({"error": "Not found"}, 404)
         self._send({"ok": True, "mode": "inference"})
 
     def do_POST(self) -> None:
+        if urlsplit(self.path).path.rstrip("/") not in ("", "/chat"):
+            return self._send({"error": "Not found"}, 404)
         if not self._authorised():
             return self._send({"error": "Unauthorised"}, 401)
 
+        if (
+            self.headers.get("transfer-encoding")
+            or len(self.headers.get_all("content-length", [])) != 1
+        ):
+            return self._send({"error": "Bad request framing"}, 400)
+        if self.headers.get_content_type() != "application/json":
+            return self._send({"error": "Expected application/json"}, 415)
+        self.connection.settimeout(15)
         try:
             length = int(self.headers.get("content-length") or 0)
         except ValueError:
@@ -96,15 +106,23 @@ class OredHandler(BaseHTTPRequestHandler):
 
         try:
             body = json.loads(self.rfile.read(length).decode("utf-8"))
-        except (ValueError, UnicodeDecodeError):
+        except (ValueError, UnicodeDecodeError, TimeoutError, OSError):
             return self._send({"error": "Bad request"}, 400)
 
-        message = str(body.get("message") or "").strip()
+        if not isinstance(body, dict) or not isinstance(body.get("message"), str):
+            return self._send({"error": "message must be a string"}, 400)
+        message = body["message"].strip()
+        if len(message) > 10000 or any(0xD800 <= ord(c) <= 0xDFFF for c in message):
+            return self._send({"error": "Invalid message"}, 400)
         if not message:
             return self._send({"error": "Empty message"}, 400)
 
-        with self.lock:
-            reply = self.chat.reply(message)
+        try:
+            with self.lock:
+                reply = self.chat.reply(message)
+        except Exception:
+            logger.exception("Chat inference failed")
+            return self._send({"error": "Inference failed"}, 500)
         self._send({"reply": reply, "model_version": self.chat.version})
 
 

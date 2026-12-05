@@ -3,6 +3,7 @@ from __future__ import annotations
 import bisect
 import hashlib
 import json
+import math
 import os
 import shutil
 import sys
@@ -142,6 +143,10 @@ class BuildSettings:
             raise ShardError(
                 f"split fractions must cover {SPLITS} and sum to 1, got {self.fractions}"
             )
+        if any(
+            not math.isfinite(v) or not 0 <= v <= 1 for v in self.fractions.values()
+        ):
+            raise ShardError("split fractions must be finite and in [0, 1]")
         if self.max_tokens_per_shard < 1024:
             raise ShardError("max_tokens_per_shard must be >= 1024")
 
@@ -512,6 +517,7 @@ def load_manifest(directory: str | Path) -> dict[str, Any]:
     manifest = json.loads(path.read_text(encoding="utf-8"))
     if manifest.get("format") != SHARDS_FORMAT:
         raise ShardError(f"{path} is not an {SHARDS_FORMAT} manifest")
+    validate_manifest(manifest, directory)
     if content_sha256(manifest) != manifest.get("content_sha256"):
         raise ShardError(
             f"{path} was edited: its content no longer matches content_sha256"
@@ -523,6 +529,40 @@ def manifest_file_sha256(directory: str | Path) -> str:
     return file_sha256(Path(directory) / MANIFEST)
 
 
+def shard_path(directory: str | Path, name: str) -> Path:
+    if (
+        not isinstance(name, str)
+        or not name
+        or "\\" in name
+        or ":" in name
+        or "\x00" in name
+        or Path(name).is_absolute()
+        or any(p in ("", ".", "..") for p in name.split("/"))
+    ):
+        raise ShardError(f"unsafe shard path {name!r}")
+    root = Path(directory).resolve()
+    path = root / name
+    if not path.resolve().is_relative_to(root):
+        raise ShardError(f"unsafe shard path {name!r}")
+    return path
+
+
+def validate_manifest(manifest: dict[str, Any], directory: str | Path) -> None:
+    if manifest.get("dtype") not in ("uint16", "uint32"):
+        raise ShardError("unsupported shard dtype")
+    seen = set()
+    for shard in manifest["shards"]:
+        shard_path(directory, shard["path"])
+        if shard["path"] in seen:
+            raise ShardError("duplicate shard path")
+        seen.add(shard["path"])
+        if shard["split"] not in SPLITS:
+            raise ShardError("unknown shard split")
+        for key in ("tokens", "bytes", "documents"):
+            if type(shard[key]) is not int or shard[key] < 0:
+                raise ShardError(f"invalid shard {key}")
+
+
 def verify_shards(
     directory: str | Path,
     manifest: dict[str, Any],
@@ -530,6 +570,9 @@ def verify_shards(
     splits: Iterable[str] = SPLITS,
 ) -> None:
     directory = Path(directory)
+    if mode not in ("full", "size"):
+        raise ShardError("verification mode must be full or size")
+    validate_manifest(manifest, directory)
     wanted = set(splits)
     itemsize = np.dtype(manifest["dtype"]).itemsize
     problems = []
@@ -582,7 +625,9 @@ class TokenWindowDataset(Dataset):
     ) -> None:
         if stride < 1 or block_size < 1:
             raise ValueError("block_size and stride must be >= 1")
+        validate_manifest(manifest, directory)
         self.directory = Path(directory)
+        self.vocab_size = manifest["tokenizer"]["vocab_size"]
         self.dtype = np.dtype(manifest["dtype"]).newbyteorder("<")
         self.block_size = block_size
         self.stride = stride
@@ -636,6 +681,11 @@ class TokenWindowDataset(Dataset):
         window = torch.from_numpy(
             self._map(shard)[start : start + self.block_size + 1].astype(np.int64)
         )
+        if (
+            window.numel() != self.block_size + 1
+            or int(window.max()) >= self.vocab_size
+        ):
+            raise ShardError(f"invalid tokens in shard {self.paths[shard]}")
         return window[:-1], window[1:]
 
     def describe(self) -> str:

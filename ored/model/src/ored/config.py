@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ast
 import copy
+import math
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass, field, fields, is_dataclass
 from pathlib import Path
@@ -21,7 +22,7 @@ class SplitConfig:
         if abs(total - 1.0) > 1e-6:
             raise ValueError(f"data.split fractions must sum to 1.0, got {total}")
         for name in ("train", "val", "test"):
-            if getattr(self, name) <= 0:
+            if not math.isfinite(getattr(self, name)) or getattr(self, name) <= 0:
                 raise ValueError(f"data.split.{name} must be > 0")
 
 
@@ -252,6 +253,10 @@ class TrainingConfig:
     def validate(self) -> None:
         if self.epochs < 1:
             raise ValueError("training.epochs must be >= 1")
+        for name in ("grad_clip", "weight_decay"):
+            value = getattr(self, name)
+            if not math.isfinite(value) or value < 0:
+                raise ValueError(f"training.{name} must be finite and >= 0")
         if self.grad_accum_steps < 1:
             raise ValueError("training.grad_accum_steps must be >= 1")
         if self.precision not in PRECISIONS:
@@ -270,7 +275,7 @@ class TrainingConfig:
             )
         if self.log_every_steps < 1:
             raise ValueError("training.log_every_steps must be >= 1")
-        if self.learning_rate <= 0:
+        if not math.isfinite(self.learning_rate) or self.learning_rate <= 0:
             raise ValueError("training.learning_rate must be > 0")
         if self.log_every < 1:
             raise ValueError("training.log_every must be >= 1")
@@ -299,7 +304,7 @@ class GenerationConfig:
     def validate(self) -> None:
         if self.max_new_tokens < 1:
             raise ValueError("generation.max_new_tokens must be >= 1")
-        if self.temperature <= 0:
+        if not math.isfinite(self.temperature) or self.temperature <= 0:
             raise ValueError("generation.temperature must be > 0")
         if self.top_k < 0:
             raise ValueError("generation.top_k must be >= 0")

@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from ored.data.readers import ReaderError, file_sha256, inspect_file
+from ored.data.token_shards import shard_path
 
 COMPRESSED_SUFFIXES = {".gz": "gzip", ".zst": "zstd", ".zstd": "zstd"}
 
@@ -142,11 +143,9 @@ def fetch_raw(
     for item in list_raw(store, prefix):
         key = item["key"]
         name = (
-            key[len(prefix) :].lstrip("/")
-            if prefix and key.startswith(prefix)
-            else Path(key).name
+            key[len(prefix) :].lstrip("/") if prefix and key.startswith(prefix) else key
         )
-        local = out_dir / name
+        local = shard_path(out_dir, name)
         kind = COMPRESSED_SUFFIXES.get(local.suffix.lower()) if decompress else None
         final = local.with_suffix("") if kind else local
         if final.is_file() and (kind or final.stat().st_size == item["size_bytes"]):

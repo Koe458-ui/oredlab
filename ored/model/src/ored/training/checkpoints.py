@@ -65,7 +65,7 @@ def restore_rng(
 ) -> None:
     if not state:
         return
-    torch.set_rng_state(state["torch"])
+    torch.set_rng_state(state["torch"].cpu())
     python = state.get("python")
     if python is not None:
         random.setstate((python[0], tuple(python[1]), python[2]))
@@ -81,9 +81,9 @@ def restore_rng(
             )
         )
     if state.get("cuda") is not None and torch.cuda.is_available():
-        torch.cuda.set_rng_state_all(state["cuda"])
+        torch.cuda.set_rng_state_all([s.cpu() for s in state["cuda"]])
     if generator is not None and state.get("data_generator") is not None:
-        generator.set_state(state["data_generator"])
+        generator.set_state(state["data_generator"].cpu())
 
 
 class CheckpointManager:

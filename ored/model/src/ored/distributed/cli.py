@@ -251,7 +251,9 @@ def run_training(
 def cmd_train(args: argparse.Namespace) -> int:
     from ored.training.trainer import checkpoint_overrides
 
-    overrides = list(args.overrides) + checkpoint_overrides(args)
+    overrides = (
+        list(args.overrides) + checkpoint_overrides(args) + ["distributed.enabled=true"]
+    )
     if args.report:
         overrides.append("distributed.report_to_supabase=true")
     resume_auto = not (args.resume_live or args.init_from)

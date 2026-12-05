@@ -149,12 +149,17 @@ class R2Store(CheckpointStore):
         method: str,
         path: str,
         query: list[tuple[str, str]] | None = None,
-        data: bytes = b"",
+        data: Any = b"",
+        payload_sha256: str | None = None,
         headers: dict[str, str] | None = None,
     ) -> tuple[int, dict[str, str], bytes]:
         query = query or []
         signed = self._signed_headers(
-            method, path, query, hashlib.sha256(data).hexdigest(), headers or {}
+            method,
+            path,
+            query,
+            payload_sha256 or hashlib.sha256(data).hexdigest(),
+            headers or {},
         )
         url = self.endpoint + path
         if query:
@@ -194,13 +199,22 @@ class R2Store(CheckpointStore):
             raise StoreError(
                 f"{path} is {size} bytes; one R2 upload takes at most {MAX_PUT_BYTES}"
             )
-        headers = {"content-type": "application/octet-stream"}
+        headers = {
+            "content-type": "application/octet-stream",
+            "content-length": str(size),
+        }
         if not upsert:
             headers["if-none-match"] = "*"
-        self._request(
-            "PUT", self._key_url(object_path), data=path.read_bytes(), headers=headers
-        )
-        return {"object_path": object_path, "size_bytes": size, "sha256": digest(path)}
+        checksum = digest(path)
+        with path.open("rb") as handle:
+            self._request(
+                "PUT",
+                self._key_url(object_path),
+                data=handle,
+                payload_sha256=checksum,
+                headers=headers,
+            )
+        return {"object_path": object_path, "size_bytes": size, "sha256": checksum}
 
     def download(self, object_path: str, path: str | Path) -> Path:
         path = Path(path)
