@@ -32,6 +32,7 @@ from ored.training.best_checkpoint import (
     BestCheckpoint,
     check_compatible,
 )
+from ored.training.checkpoints import capture_rng, restore_rng
 from ored.training.schedules import build_schedule
 from ored.utils.logging_utils import get_logger, section
 from ored.utils.seed import resolve_device, set_seed
@@ -268,6 +269,7 @@ class PretrainTrainer:
         self.history: list[dict[str, Any]] = []
         self.evals_without_improvement = 0
         self.stop = False
+        self._resume_rng = None
         if cfg.training.resume and cfg.training.init_from:
             raise PretrainError(
                 "use either --resume (same run) or --init-from (new run), not both"
@@ -302,7 +304,7 @@ class PretrainTrainer:
         return dict(self.model.describe())
 
     def _init_from(self, path: str) -> None:
-        payload = BestCheckpoint(Path(path).parent).load(map_location=self.device)
+        payload = BestCheckpoint(Path(path).parent).load(path=path)
         check_compatible(
             payload,
             model_version=self.model_version,
@@ -322,7 +324,7 @@ class PretrainTrainer:
         )
 
     def _resume(self) -> None:
-        payload = self.best.load(map_location=self.device)
+        payload = self.best.load()
         check_compatible(
             payload,
             model_version=self.model_version,
@@ -345,6 +347,10 @@ class PretrainTrainer:
         else:
             self.start_epoch = int(position["epoch"])
             self.skip_micro_batches = int(position["micro_batch"])
+        if position.get("epoch_complete", True):
+            restore_rng(payload.get("rng_state"))
+        else:
+            self._resume_rng = payload.get("rng_state")
         self.global_step = int(payload["global_step"])
         self.history = list(payload.get("history") or [])
         logger.info(
@@ -368,6 +374,8 @@ class PretrainTrainer:
     def _train_epoch(self, epoch: int, skip: int = 0) -> None:
         cfg = self.cfg
         self.model.train()
+        if skip % self.accum and skip != self.micro_batches_per_epoch:
+            raise PretrainError("cannot resume inside a gradient accumulation group")
         self.sampler.set_epoch(epoch, skip * cfg.data.batch_size)
         n_micro = self.micro_batches_per_epoch
         log_sum = torch.zeros((), device=self.device)
@@ -387,8 +395,15 @@ class PretrainTrainer:
             group_size = min(self.accum, n_micro - group_start)
             x = x.to(self.device, non_blocking=True)
             y = y.to(self.device, non_blocking=True)
+            if self._resume_rng is not None:
+                restore_rng(self._resume_rng)
+                self._resume_rng = None
             loss = self._loss(x, y)
-            self.scaler.scale(loss / group_size).backward()
+            group_examples = min(
+                self.accum * cfg.data.batch_size,
+                len(self.data.train) - group_start * cfg.data.batch_size,
+            )
+            self.scaler.scale(loss * (x.size(0) / group_examples)).backward()
 
             detached = loss.detach()
             self.eval_loss_sum += detached * x.size(0)
@@ -406,9 +421,10 @@ class PretrainTrainer:
                 nn.utils.clip_grad_norm_(
                     self.model.parameters(), cfg.training.grad_clip
                 )
-            self.scaler.step(self.optimizer)
-            self.scaler.update()
+            updated = gpu.optimizer_step(self.scaler, self.optimizer)
             self.optimizer.zero_grad(set_to_none=True)
+            if not updated:
+                continue
             self.global_step += 1
 
             if self.global_step % cfg.training.log_every_steps == 0:
@@ -492,6 +508,7 @@ class PretrainTrainer:
         t = self.cfg.training
         return {
             "schema": CHECKPOINT_SCHEMA,
+            "rng_state": capture_rng(),
             "model_version": self.model_version,
             "run_name": self.cfg.run_name,
             "architecture": self.architecture(),

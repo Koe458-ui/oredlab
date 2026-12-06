@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import tempfile
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -39,6 +40,12 @@ def publish_token_dataset(
         except ObjectExistsError:
             if store.stat(target) != shard["bytes"]:
                 raise StoreError(f"r2://{target} already exists with different content")
+            with tempfile.TemporaryDirectory() as tmp:
+                existing = store.download(target, Path(tmp) / "shard.bin")
+                if file_sha256(existing) != shard["sha256"]:
+                    raise StoreError(
+                        f"r2://{target} already exists with different content"
+                    )
         log(f"  uploaded {shard['path']}")
     store.upload(local_dir / MANIFEST, f"{object_dir}/{MANIFEST}", upsert=False)
     return {

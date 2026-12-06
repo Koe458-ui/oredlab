@@ -122,7 +122,7 @@ class BasePredictor:
         device: str = "auto",
     ) -> BasePredictor:
         resolved_device = resolve_device(device)
-        payload = load_for_inference(path, map_location=resolved_device)
+        payload = load_for_inference(path, map_location="cpu")
         cfg = config_from_dict(payload["config"])
 
         key = resolve_task(payload, cfg, path)
@@ -281,7 +281,16 @@ def _run_language_model(
         from ored.data.training_data import prompt_for
 
         prompt = prompt_for(question, args.ask_type)
-        answer = predictor.predict(prompt, max_new_tokens=args.tokens or 500).completion
+        answer = generate_text(
+            predictor.model,
+            predictor.tokenizer,
+            prompt,
+            args.tokens if args.tokens is not None else 500,
+            predictor.block_size,
+            predictor.device,
+            greedy=True,
+            continuation_only=True,
+        )
         logger.info(f"{prompt}{answer}")
         logger.info("")
         did_something = True

@@ -24,7 +24,9 @@ def layer_stats(model: torch.nn.Module) -> dict[str, dict[str, float]]:
 
 @torch.no_grad()
 def snapshot_parameters(model: torch.nn.Module) -> dict[str, torch.Tensor]:
-    return {name: param.detach().clone() for name, param in model.named_parameters()}
+    return {
+        name: param.detach().cpu().clone() for name, param in model.named_parameters()
+    }
 
 
 @torch.no_grad()
@@ -34,7 +36,7 @@ def summarise_weight_change(
 ) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     for name, param in model.named_parameters():
-        after = param.detach().float()
+        after = param.detach().cpu().float()
         start = before[name].float()
         delta = after - start
         norm_before = start.norm().item()

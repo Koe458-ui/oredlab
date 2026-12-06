@@ -91,6 +91,19 @@ class DistributedTrainer(Trainer):
         signature: dict[str, Any] = {
             split: len(self.datasets[split]) for split in ("train", "val", "test")
         }
+        for split, dataset in self.datasets.items():
+            tensors = (
+                [dataset.token_ids]
+                if hasattr(dataset, "token_ids")
+                else getattr(dataset, "tensors", ())
+            )
+            digest = hashlib.sha256()
+            for tensor in tensors:
+                array = tensor.detach().cpu().contiguous().numpy()
+                digest.update(str((array.shape, array.dtype)).encode())
+                digest.update(memoryview(array).cast("B"))
+            if tensors:
+                signature[split + "_sha256"] = digest.hexdigest()
         tokenizer = self.task.checkpoint_extra().get("tokenizer")
         if tokenizer:
             signature["tokenizer"] = hashlib.sha256(
@@ -127,9 +140,10 @@ class DistributedTrainer(Trainer):
         metrics = MetricAccumulator()
         tokens = 0
         for batch in self.loaders[split]:
-            loss, extra, batch_size = self.task.compute_loss(
-                self.model, batch, self.device
-            )
+            with self.precision.autocast(self.device):
+                loss, extra, batch_size = self.task.compute_loss(
+                    self.model, batch, self.device
+                )
             metrics.update(batch_size=batch_size, loss=loss.item(), **extra)
             if self.cfg.task == "language_model":
                 tokens += int(batch[1].numel())
@@ -165,6 +179,8 @@ class DistributedTrainer(Trainer):
             "trainer_state": manifest["trainer_state"],
             "promotion": manifest.get("promotion"),
         }
+        if rank_state and rank_state.get("scaler"):
+            self.scaler.load_state_dict(rank_state["scaler"])
         rng = rank_state["rng"] if rank_state else None
         sums = rank_state.get("train_sums") if rank_state else None
         self._restore_loop_state(payload, rng, str(directory), train_sums=sums)

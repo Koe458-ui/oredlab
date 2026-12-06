@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import heapq
 import itertools
 import json
 import re
@@ -258,6 +259,11 @@ class SubwordTokenizer(Tokenizer):
         if cached is not None:
             return cached
         pieces = list(_to_symbols(word))
+        if len(pieces) > 64:
+            ids = self._encode_long(pieces)
+            if len(word) <= 1024 and len(self._cache) < 100_000:
+                self._cache[word] = ids
+            return ids
         while len(pieces) > 1:
             best = None
             for i in range(len(pieces) - 1):
@@ -271,6 +277,48 @@ class SubwordTokenizer(Tokenizer):
         ids = [self.stoi[p] for p in pieces]
         if len(self._cache) < 100_000:
             self._cache[word] = ids
+        return ids
+
+    def _encode_long(self, pieces: list[str]) -> list[int]:
+        previous = [i - 1 for i in range(len(pieces))]
+        following = list(range(1, len(pieces))) + [-1]
+        versions = [0] * len(pieces)
+        heap: list[tuple[int, int, int, int, int]] = []
+
+        def offer(left: int) -> None:
+            if left < 0 or following[left] < 0:
+                return
+            right = following[left]
+            rank = self.ranks.get((pieces[left], pieces[right]))
+            if rank is not None:
+                heapq.heappush(
+                    heap, (rank, left, right, versions[left], versions[right])
+                )
+
+        for left in range(len(pieces) - 1):
+            offer(left)
+        while heap:
+            _, left, right, lv, rv = heapq.heappop(heap)
+            if (
+                versions[left] != lv
+                or versions[right] != rv
+                or following[left] != right
+            ):
+                continue
+            pieces[left] += pieces[right]
+            versions[left] += 1
+            versions[right] += 1
+            following[left] = following[right]
+            following[right] = -1
+            if following[left] >= 0:
+                previous[following[left]] = left
+            offer(previous[left])
+            offer(left)
+        ids = []
+        index = 0
+        while index >= 0:
+            ids.append(self.stoi[pieces[index]])
+            index = following[index]
         return ids
 
     def encode(self, text: str) -> list[int]:

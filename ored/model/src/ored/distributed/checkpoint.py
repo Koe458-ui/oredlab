@@ -484,7 +484,10 @@ class DistributedCheckpointManager(CheckpointManager):
                 "world_size": env.world_size,
                 "worker_id": env.worker_id,
                 "hostname": env.hostname,
-                "rng": capture_rng(),
+                "rng": snapshot.get("rng_state") or capture_rng(),
+                "scaler": snapshot["scaler"].state_dict()
+                if snapshot.get("scaler")
+                else None,
                 "train_sums": trainer_state.get("train_sums"),
                 "batch_in_epoch": trainer_state.get("batch_in_epoch", 0),
             },

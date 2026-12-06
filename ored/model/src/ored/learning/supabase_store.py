@@ -34,6 +34,7 @@ from ored.learning.store import (
     check_checkpoint,
     training_data_row,
 )
+from ored.utils.http import authenticated_open
 
 T = TypeVar("T")
 
@@ -79,11 +80,11 @@ class SupabaseStore:
             self.base + path, data=body, method=method, headers=self._headers(prefer)
         )
         try:
-            with urllib.request.urlopen(request, timeout=self.timeout) as response:
+            with authenticated_open(request, timeout=self.timeout) as response:
                 raw = response.read().decode("utf-8")
                 headers = {k.lower(): v for k, v in response.headers.items()}
         except urllib.error.HTTPError as exc:
-            detail = exc.read().decode("utf-8", "replace")[:300]
+            detail = exc.read(300).decode("utf-8", "replace")
             raise StoreError(f"{method} {path} -> {exc.code} {detail}") from exc
         except urllib.error.URLError as exc:
             raise StoreError(
@@ -123,7 +124,27 @@ class SupabaseStore:
         path = "/" + self._table(record_type) + "?select=*"
         if query:
             path += "&" + query
-        return [self._build(record_type, row) for row in self._call("GET", path)]
+        options = dict(urllib.parse.parse_qsl(query))
+        if "limit" in options:
+            return [self._build(record_type, row) for row in self._call("GET", path)]
+        if "order" not in options:
+            path += "&order=id.asc"
+        else:
+            order = options["order"]
+            path = path.replace("order=" + order, "order=" + order + ",id.asc")
+        found: list[T] = []
+        seen: set[str] = set()
+        while True:
+            rows = self._call("GET", path + f"&limit={PAGE_SIZE}&offset={len(found)}")
+            if not rows:
+                return found
+            for row in rows:
+                if row["id"] in seen:
+                    raise StoreError(
+                        "paged query repeated a row; retry against a stable dataset"
+                    )
+                seen.add(row["id"])
+                found.append(self._build(record_type, row))
 
     @staticmethod
     def _build(record_type: type[T], row: dict[str, Any]) -> T:

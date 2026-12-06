@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import gzip
 import io
+import os
 import shutil
 import tempfile
 from collections.abc import Callable
@@ -10,8 +11,11 @@ from pathlib import Path
 from typing import Any
 
 from ored.data.readers import ReaderError, file_sha256, inspect_file
+from ored.data.token_shards import shard_path
 
 COMPRESSED_SUFFIXES = {".gz": "gzip", ".zst": "zstd", ".zstd": "zstd"}
+MAX_DECOMPRESSED_BYTES = 64 * 1024**3
+DISK_RESERVE_BYTES = 256 * 1024**2
 
 
 def list_raw(store: Any, prefix: str = "") -> list[dict[str, Any]]:
@@ -104,9 +108,10 @@ def inspect_object(
     return report
 
 
-def _decompress(path: Path, kind: str) -> Path:
+def _decompress(path: Path, kind: str, max_bytes: int = MAX_DECOMPRESSED_BYTES) -> Path:
+    if max_bytes < 1:
+        raise ReaderError("decompression limit must be positive")
     target = path.with_suffix("")
-    part = target.with_name(target.name + ".part")
     with ExitStack() as stack:
         raw = stack.enter_context(path.open("rb"))
         if kind == "gzip":
@@ -122,9 +127,26 @@ def _decompress(path: Path, kind: str) -> Path:
                 raw, read_across_frames=True, closefd=False
             )
             source = stack.enter_context(reader)
-        with part.open("wb") as out:
-            shutil.copyfileobj(source, out, 4 * 1024 * 1024)
-    part.replace(target)
+        tmp = Path(stack.enter_context(tempfile.TemporaryDirectory(dir=target.parent)))
+        part = tmp / "decompressed"
+        written = 0
+        with part.open("xb") as out:
+            while True:
+                chunk = source.read(min(4 * 1024 * 1024, max_bytes - written + 1))
+                if not chunk:
+                    break
+                written += len(chunk)
+                if written > max_bytes:
+                    raise ReaderError("decompressed file exceeds configured byte limit")
+                if (
+                    shutil.disk_usage(target.parent).free
+                    < len(chunk) + DISK_RESERVE_BYTES
+                ):
+                    raise ReaderError("insufficient free disk space for decompression")
+                out.write(chunk)
+            out.flush()
+            os.fsync(out.fileno())
+        part.replace(target)
     path.unlink()
     return target
 
@@ -135,6 +157,7 @@ def fetch_raw(
     out_dir: str | Path,
     decompress: bool = False,
     log: Callable[[str], None] = print,
+    max_decompressed_bytes: int = MAX_DECOMPRESSED_BYTES,
 ) -> list[dict[str, Any]]:
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -142,17 +165,25 @@ def fetch_raw(
     for item in list_raw(store, prefix):
         key = item["key"]
         name = (
-            key[len(prefix) :].lstrip("/")
-            if prefix and key.startswith(prefix)
-            else Path(key).name
+            key[len(prefix) :].lstrip("/") if prefix and key.startswith(prefix) else key
         )
-        local = out_dir / name
+        local = shard_path(out_dir, name)
         kind = COMPRESSED_SUFFIXES.get(local.suffix.lower()) if decompress else None
-        final = local.with_suffix("") if kind else local
+        final = (
+            shard_path(out_dir, Path(name).with_suffix("").as_posix())
+            if kind
+            else local
+        )
         if final.is_file() and (kind or final.stat().st_size == item["size_bytes"]):
             log(f"  have {final.name}")
         else:
             log(f"  downloading {key} ({item['size_bytes'] / 2**30:.2f} GiB)")
+            local.parent.mkdir(parents=True, exist_ok=True)
+            if (
+                shutil.disk_usage(local.parent).free
+                < item["size_bytes"] + DISK_RESERVE_BYTES
+            ):
+                raise ReaderError("insufficient free disk space for download")
             store.download(key, local)
             if local.stat().st_size != item["size_bytes"]:
                 raise ReaderError(
@@ -160,7 +191,7 @@ def fetch_raw(
                 )
             if kind:
                 log(f"  decompressing {local.name}")
-                final = _decompress(local, kind)
+                final = _decompress(local, kind, max_decompressed_bytes)
         fetched.append(
             {
                 "key": key,

@@ -25,7 +25,7 @@ def load_language_model(
     device: str = "auto",
 ) -> tuple[torch.nn.Module, Tokenizer, Config, dict[str, Any]]:
     resolved = resolve_device(device)
-    payload = load_for_inference(checkpoint_path, map_location=resolved)
+    payload = load_for_inference(checkpoint_path, map_location="cpu")
     cfg = config_from_dict(payload["config"])
 
     if not payload.get("tokenizer"):
@@ -75,8 +75,13 @@ def measure_token_shards(
     )
     total_loss = 0.0
     total_tokens = 0
-    for start in range(0, len(windows), 32):
-        chunk = [windows[i] for i in range(start, min(start + 32, len(windows)))]
+    if not len(windows):
+        raise ValueError("validation split contains no full token windows")
+    batch_size = cfg.data.batch_size
+    for start in range(0, len(windows), batch_size):
+        chunk = [
+            windows[i] for i in range(start, min(start + batch_size, len(windows)))
+        ]
         ids = torch.stack([c[0] for c in chunk]).to(device)
         targets = torch.stack([c[1] for c in chunk]).to(device)
         logits = model(ids)
@@ -105,11 +110,7 @@ def evaluate_token_model(
     temperature: float,
 ) -> dict[str, Any]:
     resolved = info["device"]
-    try:
-        val = measure_token_shards(model, cfg, resolved, info["tokenizer_info"])
-    except Exception as exc:  # noqa: BLE001 -- report optional operation failures and keep the primary result
-        val = None
-        logger.info(f"validation skipped: the token shards could not be read ({exc})")
+    val = measure_token_shards(model, cfg, resolved, info["tokenizer_info"])
     if val is not None:
         logger.info(
             f"val windows : {int(val['windows']):,} ({int(val['tokens']):,} tokens)"
@@ -138,9 +139,13 @@ def evaluate_token_model(
 
 @torch.no_grad()
 def measure_splits(
-    model, cfg: Config, device: torch.device, splits: list[str]
+    model,
+    cfg: Config,
+    device: torch.device,
+    splits: list[str],
+    tokenizer: Tokenizer | None = None,
 ) -> dict[str, dict[str, float]]:
-    datasets, _ = build_text_datasets(cfg)
+    datasets, _ = build_text_datasets(cfg, tokenizer=tokenizer)
 
     results: dict[str, dict[str, float]] = {}
     for split in splits:
@@ -148,8 +153,11 @@ def measure_splits(
         total_loss = 0.0
         total_tokens = 0
 
-        for start in range(0, len(dataset), 32):
-            chunk = [dataset[i] for i in range(start, min(start + 32, len(dataset)))]
+        batch_size = cfg.data.batch_size
+        for start in range(0, len(dataset), batch_size):
+            chunk = [
+                dataset[i] for i in range(start, min(start + batch_size, len(dataset)))
+            ]
             ids = torch.stack([c[0] for c in chunk]).to(device)
             targets = torch.stack([c[1] for c in chunk]).to(device)
 
@@ -220,7 +228,7 @@ def evaluate_language_model(
             model, tokenizer, cfg, info, n_samples, sample_tokens, temperature
         )
 
-    split_results = measure_splits(model, cfg, resolved, splits)
+    split_results = measure_splits(model, cfg, resolved, splits, tokenizer)
     header = (
         f"{'split':<8}{'tokens':>12}{'loss':>10}{'bits/char':>12}{'perplexity':>13}"
     )

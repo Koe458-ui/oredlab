@@ -106,7 +106,14 @@ def main(argv: list[str] | None = None) -> int:
         logger.info("")
 
     if args.complete is not None:
-        written = complete(model, tokenizer, args.complete, cfg.data.block_size, device)
+        written = complete(
+            model,
+            tokenizer,
+            args.complete,
+            cfg.data.block_size,
+            device,
+            max_new_tokens=tokens,
+        )
         logger.info(f"{args.complete}{written}")
         return 0
 

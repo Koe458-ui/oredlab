@@ -108,3 +108,20 @@ def reset_peak_memory(device: torch.device) -> None:
 def synchronize(device: torch.device) -> None:
     if device.type == "cuda":
         torch.cuda.synchronize(device)
+
+
+def optimizer_step(scaler: Any, optimizer: torch.optim.Optimizer) -> bool:
+    if not getattr(scaler, "is_enabled", lambda: True)():
+        parameters = [
+            p
+            for group in optimizer.param_groups
+            for p in group["params"]
+            if p.grad is not None
+        ]
+        torch.nn.utils.clip_grad_norm_(
+            parameters, float("inf"), error_if_nonfinite=True
+        )
+    before = scaler.get_scale()
+    scaler.step(optimizer)
+    scaler.update()
+    return scaler.get_scale() >= before
