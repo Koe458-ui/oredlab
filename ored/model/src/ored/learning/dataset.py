@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import json
+import os
+import re
+import tempfile
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -24,10 +27,16 @@ class DatasetSpec:
     val_fraction: float = 0.15
 
     def validate(self) -> None:
-        if not self.tag:
-            raise DatasetError("a dataset needs a tag")
+        if (
+            not isinstance(self.tag, str)
+            or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", self.tag)
+            or self.tag.endswith(".")
+        ):
+            raise DatasetError("invalid dataset tag")
         if self.min_examples < 1:
             raise DatasetError("min_examples must be >= 1")
+        if self.min_conversations < 1:
+            raise DatasetError("min_conversations must be >= 1")
         if not 0 < self.val_fraction < 1:
             raise DatasetError("val_fraction must be in (0, 1)")
 
@@ -120,25 +129,33 @@ def export(
     if not parts["val"]:
         raise DatasetError("the split left no validation examples")
 
-    directory = Path(out_dir) / spec.tag
+    root = Path(out_dir).resolve()
+    directory = root / spec.tag
+    if not directory.resolve().is_relative_to(root):
+        raise DatasetError("dataset directory escapes export root")
     directory.mkdir(parents=True, exist_ok=True)
     path = directory / "dataset.jsonl"
 
-    with path.open("w", encoding="utf-8") as handle:
-        for split, rows in parts.items():
-            for example in rows:
-                handle.write(
-                    json.dumps(
-                        {
-                            "split": split,
-                            "prompt": example.prompt,
-                            "response": example.response,
-                            "example_id": example.id,
-                        },
-                        ensure_ascii=False,
+    with tempfile.TemporaryDirectory(dir=directory) as tmp:
+        pending = Path(tmp) / "dataset.jsonl"
+        with pending.open("x", encoding="utf-8") as handle:
+            for split, rows in parts.items():
+                for example in rows:
+                    handle.write(
+                        json.dumps(
+                            {
+                                "split": split,
+                                "prompt": example.prompt,
+                                "response": example.response,
+                                "example_id": example.id,
+                            },
+                            ensure_ascii=False,
+                        )
+                        + "\n"
                     )
-                    + "\n"
-                )
+            handle.flush()
+            os.fsync(handle.fileno())
+        pending.replace(path)
 
     return DatasetReport(
         tag=spec.tag,
