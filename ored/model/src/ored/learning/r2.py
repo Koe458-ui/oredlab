@@ -104,7 +104,7 @@ class R2Store(CheckpointStore):
         payload_hash: str,
         extra: dict[str, str],
     ) -> dict[str, str]:
-        now = dt.datetime.now(dt.UTC)
+        now = dt.datetime.now(dt.timezone.utc)
         amz_date = now.strftime("%Y%m%dT%H%M%SZ")
         day = now.strftime("%Y%m%d")
         headers = {k.lower(): v.strip() for k, v in extra.items()}
