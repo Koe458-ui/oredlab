@@ -160,3 +160,65 @@ def test_unverified_checkpoint_is_not_deserialized(tmp_path, monkeypatch):
     report = checkpoints.verify_checkpoint(None, bucket, record, workdir=tmp_path)
     assert not report.ok
     assert not report.loads
+
+
+def test_client_limits_are_isolated_and_bounded(monkeypatch):
+    from ored.serving import server as serving
+
+    clock = [0.0]
+    monkeypatch.setattr(serving.time, "monotonic", lambda: clock[0])
+    limit = serving.ClientRateLimit(capacity=2, refill_per_second=1, max_clients=2)
+    assert limit.allow("peer-a") and limit.allow("peer-a")
+    assert not limit.allow("peer-a")
+    assert limit.allow("peer-b")
+    assert not limit.allow("peer-c")
+    clock[0] = 2.0
+    assert limit.allow("peer-c")
+
+
+def test_request_deadline_closes_idle_connection():
+    import socket
+
+    class Handler(OredHandler):
+        request_deadline = 0.15
+
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    thread.start()
+    try:
+        with socket.create_connection(httpd.server_address, timeout=2) as sock:
+            sock.sendall(b"GET /health HTTP/1.1\r\n")
+            assert sock.recv(1) == b""
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+        thread.join()
+
+
+def test_unsupported_content_encoding_is_rejected(server):
+    assert request(server, token=KEY, headers={"content-encoding": "gzip"})[0] == 415
+
+
+def test_decompression_limit_preserves_existing_output(tmp_path):
+    import gzip
+
+    from ored.data.readers import ReaderError
+    from ored.storage.raw import _decompress
+
+    source = tmp_path / "data.gz"
+    source.write_bytes(gzip.compress(b"a" * 1024))
+    target = tmp_path / "data"
+    target.write_bytes(b"previous")
+    with pytest.raises(ReaderError, match="byte limit"):
+        _decompress(source, "gzip", max_bytes=32)
+    assert source.exists()
+    assert target.read_bytes() == b"previous"
+    assert set(tmp_path.iterdir()) == {source, target}
+
+
+@pytest.mark.parametrize("tag", ["../escape", "/absolute", "a/b", "..", "C:drive", "x."])
+def test_learning_export_rejects_unsafe_tags(tag):
+    from ored.learning.dataset import DatasetError, DatasetSpec
+
+    with pytest.raises(DatasetError, match="invalid dataset tag"):
+        DatasetSpec(tag).validate()
