@@ -188,7 +188,7 @@
     <td align="center">100M</td>
     <td align="center">⏳ Pending</td>
     <td align="center">Planned</td>
-    <td align="center">-</td>
+    <td align="center">Coming soon</td>
   </tr>
   <tr>
     <td align="center">250M</td>
