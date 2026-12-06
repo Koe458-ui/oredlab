@@ -216,7 +216,9 @@ def test_decompression_limit_preserves_existing_output(tmp_path):
     assert set(tmp_path.iterdir()) == {source, target}
 
 
-@pytest.mark.parametrize("tag", ["../escape", "/absolute", "a/b", "..", "C:drive", "x."])
+@pytest.mark.parametrize(
+    "tag", ["../escape", "/absolute", "a/b", "..", "C:drive", "x."]
+)
 def test_learning_export_rejects_unsafe_tags(tag):
     from ored.learning.dataset import DatasetError, DatasetSpec
 
