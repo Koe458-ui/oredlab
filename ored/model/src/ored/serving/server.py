@@ -56,12 +56,14 @@ class OredHandler(BaseHTTPRequestHandler):
     api_key: str = ""
     lock = threading.Lock()
     protocol_version = "HTTP/1.1"
-    rate_limit = None
-    client_rate_limit = None
+    rate_limit: RateLimit | None = None
+    client_rate_limit: ClientRateLimit | None = None
     request_deadline = 15.0
 
     def handle(self) -> None:
-        self._request_timer = threading.Timer(self.request_deadline, self._expire_request)
+        self._request_timer = threading.Timer(
+            self.request_deadline, self._expire_request
+        )
         self._request_timer.daemon = True
         self._request_timer.start()
         try:
