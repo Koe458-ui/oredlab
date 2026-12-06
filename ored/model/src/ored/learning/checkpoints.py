@@ -22,6 +22,7 @@ from ored.utils.checkpoint import (
     load_checkpoint,
     write_payload,
 )
+from ored.utils.http import authenticated_open
 
 DEFAULT_BUCKET = "ored-checkpoints"
 TIMEOUT_SECONDS = 120
@@ -122,10 +123,10 @@ class CheckpointStore:
             url, data=data, method=method, headers=self._headers(headers)
         )
         try:
-            with urllib.request.urlopen(request, timeout=self.timeout) as response:
+            with authenticated_open(request, timeout=self.timeout) as response:
                 return response.read()
         except urllib.error.HTTPError as exc:
-            detail = exc.read().decode("utf-8", "replace")[:300]
+            detail = exc.read(300).decode("utf-8", "replace")
             if exc.code == 409 or "Duplicate" in detail or "already exists" in detail:
                 raise ObjectExistsError(
                     f"{method} {url} -> {exc.code} {detail}"
@@ -209,6 +210,14 @@ class CheckpointStore:
         return {"object_path": object_path, "size_bytes": size, "sha256": digest(path)}
 
     def download(self, object_path: str, path: str | Path) -> Path:
+        path = Path(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=path.parent) as tmp:
+            landed = self._download_file(object_path, Path(tmp) / "object")
+            landed.replace(path)
+        return path
+
+    def _download_file(self, object_path: str, path: str | Path) -> Path:
         path = Path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(path.suffix + ".part")
@@ -338,10 +347,19 @@ def upload_verified(
     workdir: str | Path | None = None,
 ) -> None:
     size = path.stat().st_size
+    if digest(path) != sha256:
+        raise StoreError(f"{object_path} source failed its sha256 check")
+    created = False
     try:
         files.upload(path, object_path, upsert=False)
+        created = True
     except ObjectExistsError:
-        files.upload(path, object_path, upsert=True)
+        with _tempdir(workdir) as tmp:
+            existing = files.download(object_path, Path(tmp) / "existing.pt")
+            if existing.stat().st_size != size or digest(existing) != sha256:
+                raise ObjectExistsError(
+                    f"{object_path} already exists with different content"
+                )
 
     try:
         stored = files.stat(object_path)
@@ -359,10 +377,11 @@ def upload_verified(
                         f"{object_path} failed its sha256 check after upload"
                     )
     except StoreError:
-        try:
-            files.remove(object_path)
-        except StoreError:
-            pass
+        if created:
+            try:
+                files.remove(object_path)
+            except StoreError:
+                pass
         raise
 
 
@@ -604,16 +623,23 @@ def export_checkpoint(
 
 def fetch_record(files: CheckpointStore, record: Checkpoint, path: str | Path) -> Path:
     path = Path(path)
-    try:
-        files.download(record.object_path, path)
-    except StoreError as exc:
-        raise StoreError(
-            f"checkpoint {record.id} ({record.kind.value} of {record.run_name}) is recorded at "
-            f"{record.bucket_id}/{record.object_path}, but the object could not be read: {exc}"
-        ) from exc
-    if record.sha256 and digest(path) != record.sha256:
-        path.unlink(missing_ok=True)
-        raise StoreError(f"checkpoint {record.object_path} failed its sha256 check")
+    if not re.fullmatch(r"[0-9a-fA-F]{64}", record.sha256 or ""):
+        raise StoreError(f"checkpoint {record.object_path} has no valid sha256")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=path.parent) as tmp:
+        landed = Path(tmp) / "checkpoint.pt"
+        try:
+            files.download(record.object_path, landed)
+        except StoreError as exc:
+            raise StoreError(
+                f"checkpoint {record.id} ({record.kind.value} of {record.run_name}) is recorded at "
+                f"{record.bucket_id}/{record.object_path}, but the object could not be read: {exc}"
+            ) from exc
+        if digest(landed) != record.sha256.lower():
+            raise StoreError(f"checkpoint {record.object_path} failed its sha256 check")
+        if landed.stat().st_size != record.size_bytes:
+            raise StoreError(f"checkpoint {record.object_path} failed its size check")
+        landed.replace(path)
     return path
 
 
@@ -687,7 +713,7 @@ def verify_checkpoint(
         report.sha_ok = actual == record.sha256
         if not report.sha_ok:
             report.problems.append(f"sha256 is {actual}, recorded {record.sha256}")
-        if load:
+        if load and report.size_ok and report.sha_ok:
             try:
                 payload = load_checkpoint(landed)
                 report.loads = int(payload["format_version"]) == record.format_version
@@ -697,7 +723,7 @@ def verify_checkpoint(
                     )
             except (CheckpointError, FileNotFoundError) as exc:
                 report.problems.append(str(exc).splitlines()[0])
-        else:
+        elif not load:
             report.loads = True
 
     if report.ok:

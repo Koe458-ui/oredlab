@@ -6,6 +6,7 @@ import ipaddress
 import json
 import os
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -54,6 +55,11 @@ class OredHandler(BaseHTTPRequestHandler):
     api_key: str = ""
     lock = threading.Lock()
     protocol_version = "HTTP/1.1"
+    rate_limit = None
+
+    def setup(self) -> None:
+        self.request.settimeout(15)
+        super().setup()
 
     def log_message(self, fmt: str, *args: Any) -> None:
         logger.info("%s - %s", self.address_string(), fmt % args)
@@ -106,7 +112,7 @@ class OredHandler(BaseHTTPRequestHandler):
 
         try:
             body = json.loads(self.rfile.read(length).decode("utf-8"))
-        except (ValueError, UnicodeDecodeError, TimeoutError, OSError):
+        except (ValueError, UnicodeDecodeError, TimeoutError, OSError, RecursionError):
             return self._send({"error": "Bad request"}, 400)
 
         if not isinstance(body, dict) or not isinstance(body.get("message"), str):
@@ -117,13 +123,64 @@ class OredHandler(BaseHTTPRequestHandler):
         if not message:
             return self._send({"error": "Empty message"}, 400)
 
+        if self.rate_limit is not None and not self.rate_limit.allow():
+            return self._send({"error": "Rate limit exceeded"}, 429)
+        if not self.lock.acquire(blocking=False):
+            return self._send({"error": "Server busy"}, 503)
         try:
-            with self.lock:
-                reply = self.chat.reply(message)
+            reply = self.chat.reply(message)
         except Exception:
             logger.exception("Chat inference failed")
             return self._send({"error": "Inference failed"}, 500)
+        finally:
+            self.lock.release()
         self._send({"reply": reply, "model_version": self.chat.version})
+
+
+class RateLimit:
+    def __init__(self, capacity=60, refill_per_second=1.0):
+        self.capacity = capacity
+        self.refill_per_second = refill_per_second
+        self.tokens = float(capacity)
+        self.updated = time.monotonic()
+        self.lock = threading.Lock()
+
+    def allow(self):
+        with self.lock:
+            now = time.monotonic()
+            self.tokens = min(
+                self.capacity,
+                self.tokens + (now - self.updated) * self.refill_per_second,
+            )
+            self.updated = now
+            if self.tokens < 1:
+                return False
+            self.tokens -= 1
+            return True
+
+
+class BoundedHTTPServer(ThreadingHTTPServer):
+    max_connections = 32
+
+    def __init__(self, *args, **kwargs):
+        self._slots = threading.BoundedSemaphore(self.max_connections)
+        super().__init__(*args, **kwargs)
+
+    def process_request(self, request, client_address):
+        if not self._slots.acquire(blocking=False):
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except BaseException:
+            self._slots.release()
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self._slots.release()
 
 
 class InsecureServerError(RuntimeError):
@@ -161,7 +218,9 @@ def build_server(
 
     Handler.chat = ChatModel(checkpoint, device)
     Handler.api_key = api_key
-    return ThreadingHTTPServer((host, port), Handler)
+    Handler.lock = threading.Lock()
+    Handler.rate_limit = RateLimit()
+    return BoundedHTTPServer((host, port), Handler)
 
 
 def main(argv: list[str] | None = None) -> int:

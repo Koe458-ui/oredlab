@@ -5,6 +5,7 @@ import hashlib
 import hmac
 import os
 import shutil
+import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -20,6 +21,7 @@ from ored.learning.checkpoints import (
     digest,
 )
 from ored.learning.store import StoreError
+from ored.utils.http import authenticated_open
 
 # One PUT to R2 takes at most 5 GiB; bigger files would need a multipart upload.
 MAX_PUT_BYTES = 5 * 1024 * 1024 * 1024
@@ -102,7 +104,7 @@ class R2Store(CheckpointStore):
         payload_hash: str,
         extra: dict[str, str],
     ) -> dict[str, str]:
-        now = dt.datetime.now(dt.timezone.utc)
+        now = dt.datetime.now(dt.UTC)
         amz_date = now.strftime("%Y%m%dT%H%M%SZ")
         day = now.strftime("%Y%m%d")
         headers = {k.lower(): v.strip() for k, v in extra.items()}
@@ -168,10 +170,10 @@ class R2Store(CheckpointStore):
             url, data=data if method == "PUT" else None, method=method, headers=signed
         )
         try:
-            with urllib.request.urlopen(request, timeout=self.timeout) as response:
+            with authenticated_open(request, timeout=self.timeout) as response:
                 return response.status, dict(response.headers), response.read()
         except urllib.error.HTTPError as exc:
-            detail = exc.read().decode("utf-8", "replace")[:300]
+            detail = exc.read(300).decode("utf-8", "replace")
             if exc.code == 404:
                 return 404, dict(exc.headers or {}), b""
             if exc.code == 412:
@@ -218,6 +220,14 @@ class R2Store(CheckpointStore):
 
     def download(self, object_path: str, path: str | Path) -> Path:
         path = Path(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=path.parent) as tmp:
+            landed = self._download_file(object_path, Path(tmp) / "object")
+            landed.replace(path)
+        return path
+
+    def _download_file(self, object_path: str, path: str | Path) -> Path:
+        path = Path(path)
         key = self._key_url(object_path)
         signed = self._signed_headers(
             "GET", key, [], hashlib.sha256(b"").hexdigest(), {}
@@ -229,7 +239,7 @@ class R2Store(CheckpointStore):
         tmp = path.with_suffix(path.suffix + ".part")
         try:
             with (
-                urllib.request.urlopen(request, timeout=self.timeout) as response,
+                authenticated_open(request, timeout=self.timeout) as response,
                 open(tmp, "wb") as out,
             ):
                 shutil.copyfileobj(response, out, DOWNLOAD_CHUNK)
@@ -239,7 +249,7 @@ class R2Store(CheckpointStore):
                 raise StoreError(
                     f"GET r2://{self.bucket}/{object_path} -> 404 not found"
                 ) from exc
-            detail = exc.read().decode("utf-8", "replace")[:300]
+            detail = exc.read(300).decode("utf-8", "replace")
             raise StoreError(
                 f"GET r2://{self.bucket}/{object_path} -> {exc.code} {detail}"
             ) from exc

@@ -34,6 +34,7 @@ from ored.learning.store import (
     check_checkpoint,
     training_data_row,
 )
+from ored.utils.http import authenticated_open
 
 T = TypeVar("T")
 
@@ -79,11 +80,11 @@ class SupabaseStore:
             self.base + path, data=body, method=method, headers=self._headers(prefer)
         )
         try:
-            with urllib.request.urlopen(request, timeout=self.timeout) as response:
+            with authenticated_open(request, timeout=self.timeout) as response:
                 raw = response.read().decode("utf-8")
                 headers = {k.lower(): v for k, v in response.headers.items()}
         except urllib.error.HTTPError as exc:
-            detail = exc.read().decode("utf-8", "replace")[:300]
+            detail = exc.read(300).decode("utf-8", "replace")
             raise StoreError(f"{method} {path} -> {exc.code} {detail}") from exc
         except urllib.error.URLError as exc:
             raise StoreError(
