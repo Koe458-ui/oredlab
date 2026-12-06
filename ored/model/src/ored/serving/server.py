@@ -5,6 +5,7 @@ import hmac
 import ipaddress
 import json
 import os
+import socket
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -56,6 +57,24 @@ class OredHandler(BaseHTTPRequestHandler):
     lock = threading.Lock()
     protocol_version = "HTTP/1.1"
     rate_limit = None
+    client_rate_limit = None
+    request_deadline = 15.0
+
+    def handle(self) -> None:
+        self._request_timer = threading.Timer(self.request_deadline, self._expire_request)
+        self._request_timer.daemon = True
+        self._request_timer.start()
+        try:
+            self.close_connection = True
+            self.handle_one_request()
+        finally:
+            self._request_timer.cancel()
+
+    def _expire_request(self) -> None:
+        try:
+            self.connection.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
 
     def setup(self) -> None:
         self.request.settimeout(15)
@@ -78,18 +97,33 @@ class OredHandler(BaseHTTPRequestHandler):
     def _authorised(self) -> bool:
         if not self.api_key:
             return True
-        header = self.headers.get("authorization") or ""
+        values = self.headers.get_all("authorization", [])
+        if len(values) != 1:
+            return False
+        header = values[0]
         return hmac.compare_digest(
             header.encode("utf-8"), ("Bearer " + self.api_key).encode("utf-8")
         )
 
+    def _route(self) -> str | None:
+        if not self.path.startswith("/") or self.path.startswith("//"):
+            return None
+        try:
+            return urlsplit(self.path).path.rstrip("/")
+        except ValueError:
+            return None
+
+    def handle_expect_100(self) -> bool:
+        self._send({"error": "Expectation not supported"}, 417)
+        return False
+
     def do_GET(self) -> None:
-        if urlsplit(self.path).path.rstrip("/") != "/health":
+        if self._route() != "/health":
             return self._send({"error": "Not found"}, 404)
         self._send({"ok": True, "mode": "inference"})
 
     def do_POST(self) -> None:
-        if urlsplit(self.path).path.rstrip("/") not in ("", "/chat"):
+        if self._route() not in ("", "/chat"):
             return self._send({"error": "Not found"}, 404)
         if not self._authorised():
             return self._send({"error": "Unauthorised"}, 401)
@@ -102,16 +136,21 @@ class OredHandler(BaseHTTPRequestHandler):
         if self.headers.get_content_type() != "application/json":
             return self._send({"error": "Expected application/json"}, 415)
         self.connection.settimeout(15)
-        try:
-            length = int(self.headers.get("content-length") or 0)
-        except ValueError:
+        value = self.headers.get("content-length") or ""
+        if not value.isascii() or not value.isdecimal() or len(value) > 10:
             return self._send({"error": "Bad request"}, 400)
+        if self.headers.get("content-encoding", "identity").lower() != "identity":
+            return self._send({"error": "Unsupported content encoding"}, 415)
+        length = int(value)
 
         if length <= 0 or length > MAX_BODY_BYTES:
             return self._send({"error": "Bad request"}, 400)
 
         try:
-            body = json.loads(self.rfile.read(length).decode("utf-8"))
+            raw = self.rfile.read(length)
+            if len(raw) != length:
+                return self._send({"error": "Incomplete request"}, 400)
+            body = json.loads(raw.decode("utf-8"))
         except (ValueError, UnicodeDecodeError, TimeoutError, OSError, RecursionError):
             return self._send({"error": "Bad request"}, 400)
 
@@ -123,11 +162,16 @@ class OredHandler(BaseHTTPRequestHandler):
         if not message:
             return self._send({"error": "Empty message"}, 400)
 
-        if self.rate_limit is not None and not self.rate_limit.allow():
-            return self._send({"error": "Rate limit exceeded"}, 429)
+        self._request_timer.cancel()
         if not self.lock.acquire(blocking=False):
             return self._send({"error": "Server busy"}, 503)
         try:
+            if self.client_rate_limit is not None and not self.client_rate_limit.allow(
+                self.client_address[0]
+            ):
+                return self._send({"error": "Client rate limit exceeded"}, 429)
+            if self.rate_limit is not None and not self.rate_limit.allow():
+                return self._send({"error": "Rate limit exceeded"}, 429)
             reply = self.chat.reply(message)
         except Exception:
             logger.exception("Chat inference failed")
@@ -157,6 +201,28 @@ class RateLimit:
                 return False
             self.tokens -= 1
             return True
+
+
+class ClientRateLimit:
+    def __init__(self, capacity=30, refill_per_second=0.5, max_clients=1024):
+        self.capacity = capacity
+        self.refill_per_second = refill_per_second
+        self.max_clients = max_clients
+        self.clients: dict[str, RateLimit] = {}
+        self.lock = threading.Lock()
+
+    def allow(self, peer: str) -> bool:
+        with self.lock:
+            now = time.monotonic()
+            expiry = self.capacity / self.refill_per_second
+            for key in list(self.clients):
+                if now - self.clients[key].updated >= expiry:
+                    del self.clients[key]
+            if peer not in self.clients:
+                if len(self.clients) >= self.max_clients:
+                    return False
+                self.clients[peer] = RateLimit(self.capacity, self.refill_per_second)
+            return self.clients[peer].allow()
 
 
 class BoundedHTTPServer(ThreadingHTTPServer):
@@ -220,6 +286,7 @@ def build_server(
     Handler.api_key = api_key
     Handler.lock = threading.Lock()
     Handler.rate_limit = RateLimit()
+    Handler.client_rate_limit = ClientRateLimit()
     return BoundedHTTPServer((host, port), Handler)
 
 
