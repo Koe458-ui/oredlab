@@ -108,9 +108,7 @@ def inspect_object(
     return report
 
 
-def _decompress(
-    path: Path, kind: str, max_bytes: int = MAX_DECOMPRESSED_BYTES
-) -> Path:
+def _decompress(path: Path, kind: str, max_bytes: int = MAX_DECOMPRESSED_BYTES) -> Path:
     if max_bytes < 1:
         raise ReaderError("decompression limit must be positive")
     target = path.with_suffix("")
@@ -140,7 +138,10 @@ def _decompress(
                 written += len(chunk)
                 if written > max_bytes:
                     raise ReaderError("decompressed file exceeds configured byte limit")
-                if shutil.disk_usage(target.parent).free < len(chunk) + DISK_RESERVE_BYTES:
+                if (
+                    shutil.disk_usage(target.parent).free
+                    < len(chunk) + DISK_RESERVE_BYTES
+                ):
                     raise ReaderError("insufficient free disk space for decompression")
                 out.write(chunk)
             out.flush()
@@ -169,14 +170,19 @@ def fetch_raw(
         local = shard_path(out_dir, name)
         kind = COMPRESSED_SUFFIXES.get(local.suffix.lower()) if decompress else None
         final = (
-            shard_path(out_dir, Path(name).with_suffix("").as_posix()) if kind else local
+            shard_path(out_dir, Path(name).with_suffix("").as_posix())
+            if kind
+            else local
         )
         if final.is_file() and (kind or final.stat().st_size == item["size_bytes"]):
             log(f"  have {final.name}")
         else:
             log(f"  downloading {key} ({item['size_bytes'] / 2**30:.2f} GiB)")
             local.parent.mkdir(parents=True, exist_ok=True)
-            if shutil.disk_usage(local.parent).free < item["size_bytes"] + DISK_RESERVE_BYTES:
+            if (
+                shutil.disk_usage(local.parent).free
+                < item["size_bytes"] + DISK_RESERVE_BYTES
+            ):
                 raise ReaderError("insufficient free disk space for download")
             store.download(key, local)
             if local.stat().st_size != item["size_bytes"]:
