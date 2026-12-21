@@ -1,0 +1,59 @@
+:root {
+  --accent: #cef76b;
+  --action: #135bea;
+  --ink: #1d2028;
+  --surface: #eeeef2;
+  --space: #03070e;
+  --menu-bg: #08141f;
+  --menu-border: #34505e;
+  --link-hover: #8bdeee;
+  --top: max(1rem, env(safe-area-inset-top));
+  --gutter: 5vw;
+}
+body {
+  margin: 0;
+  font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+  color: #f8fbff;
+  background: radial-gradient(ellipse at 66% 26%, #102332, transparent 60%), var(--space);
+  overflow-x: hidden;
+  background-size: 100% 100svh;
+  background-repeat: no-repeat;
+}
+button {
+  font: inherit;
+  color: inherit;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  min-height: 44px;
+}
+button:focus-visible, a:focus-visible { outline: 2px solid #90deed; outline-offset: 5px; }
+.page-section {
+  display: grid;
+  align-items: center;
+  min-height: 100svh;
+  box-sizing: border-box;
+  padding: 4vw;
+  background: #fafafa;
+  color: var(--ink);
+}
+.panel {
+  box-sizing: border-box;
+  width: min(100%, 1440px);
+  margin: auto;
+  border: 1px solid #dedfe4;
+  border-radius: 2rem;
+  background: var(--surface);
+  box-shadow: 0 1.2rem 3rem #14203910;
+}
+@media (max-width: 850px) {
+  .page-section { padding: 1rem; }
+  .panel { border-radius: 1.4rem; }
+}
+@media (min-width: 1024px) and (hover: hover) and (pointer: fine), (min-width: 1200px) and (orientation: landscape) {
+  :root {
+    --gutter: 3.4vw;
+    --top: 4.3svh;
+  }
+}
