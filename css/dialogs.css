@@ -1,0 +1,14 @@
+dialog {
+  color: inherit;
+  background: var(--menu-bg);
+  border: 1px solid var(--menu-border);
+  width: min(26rem, 80vw);
+  padding: clamp(1.25rem, 5vw, 2.5rem);
+  max-width: calc(100vw - 6rem);
+  line-height: 1.55;
+}
+dialog::backdrop { background: #010711bf; }
+dialog h2 { font-size: 2rem; font-weight: 400; margin: 0; letter-spacing: -.04em; }
+dialog a { display: block; width: fit-content; color: #adeaf5; margin: .75rem 0; }
+dialog form { margin-top: 1.5rem; }
+form button:hover { color: var(--link-hover); }
