@@ -63,6 +63,8 @@ function setupPlanet() {
   const context = globe?.getContext('2d')
   if (!context) return
 
+  const direction = [-1,-0.42,0.27]
+  const [lx,ly,lz] = direction.map(n=>n/Math.hypot(...direction))
   const settings = {
     seed: 5481,
     resolution: 768,
@@ -70,31 +72,46 @@ function setupPlanet() {
     rotationSeconds: 210,
     waterCycles: 25,
     framesPerSecond: 30,
-    starsPerMillionPixels: 780,
     turbulence: 0.24,
     ocean: [1, 35, 69],
     current: [4, 175, 182],
-    foam: [153, 234, 249]
+    foam: [178, 232, 247]
   }
 
   function randomSource(seed) {
     return () => (seed = seed * 16807 % 2147483647) / 2147483647
   }
 
-  function drawStars([{target: sky, contentRect: {width, height}}]) {
-    const ctx = sky.getContext('2d')
-    if (!ctx) return
+  function drawStars([{ target, contentRect: { width, height } }]) {
     const scale = Math.min(devicePixelRatio, 2)
-    sky.width = width * scale
-    sky.height = height * scale
-    ctx.scale(scale, scale)
-    const random = randomSource(settings.seed)
-    const count = width * height * settings.starsPerMillionPixels / 1e6
-    for (let i = 0; i < count; i++) {
-      ctx.fillStyle = 'rgba(201, 230, 255,' + (0.15 + random() ** 3 * 0.8) + ')'
+    const w = target.width = Math.round(width * scale)
+    const h = target.height = Math.round(height * scale)
+    const ctx = target.getContext('2d')
+    if (!ctx || !w || !h) return
+    const dim=ctx.createLinearGradient(0,h,w,0)
+    dim.addColorStop(0,'rgba(0,5,14,.37)')
+    dim.addColorStop(.5,'rgba(0,5,14,.66)')
+    dim.addColorStop(1,'rgba(0,3,10,.79)')
+    ctx.fillStyle=dim
+    ctx.fillRect(0,0,w,h)
+    const stars=randomSource(719)
+    const scaleStar=Math.sqrt(w*h/2073600)
+    for(let i=0;i<2350;i++){
+      const x=stars()*w,y=stars()*h
+      const bright=stars()**9
+      const radius=(.38+.77*bright)*scaleStar
+      const tint=stars()
+      ctx.fillStyle=tint<.12?'#ffdfbd':tint<.46?'#bddeff':'#f5f8ff'
+      ctx.globalAlpha=.15+.62*bright
       ctx.beginPath()
-      ctx.arc(random()*width, random()*height, 0.25 + random()**5, 0, Math.PI*2)
+      ctx.arc(x,y,radius,0,Math.PI*2)
       ctx.fill()
+      if(bright>.89){
+        ctx.globalAlpha=.085
+        ctx.beginPath()
+        ctx.arc(x,y,radius*2.2,0,Math.PI*2)
+        ctx.fill()
+      }
     }
   }
 
@@ -134,11 +151,13 @@ function setupPlanet() {
     const tau = 2*Math.PI
     const sin = new Float64Array(width)
     const cos = new Float64Array(width)
+
     for (let col = 0; col < width; col++) {
       const angle = (col/width-0.5)*tau
       sin[col] = Math.sin(angle)
       cos[col] = Math.cos(angle)
     }
+
     const ocean = new Float32Array(width*size)
     const foam = new Float32Array(width*size)
     const chop = new Float32Array(width*size)
@@ -155,20 +174,22 @@ function setupPlanet() {
       const edge = Math.sqrt((1+4/size)**2-y*y)
       starts[row] = Math.max(0, Math.floor((1-edge)*size/2))
       tilt[row] = 0.5+0.5*Math.sin(y*15+3*noise(3*y, 1))
+
       for (let col=starts[row]; col<size-starts[row]; col++) {
         const x = (col+0.5)*2/size-1
         const z = Math.sqrt(Math.max(0, 1-x*x-y*y))
-        const k = 1.6/(0.6+z)
-        const dx = x*k+0.72, dy = y*k-0.44
-        const diffuse = clamp(-0.74*x+0.54*y+0.37*z+0.08)
+        const incidence = x*lx+y*ly+z*lz
+        const day = clamp((incidence+Math.sqrt(incidence*incidence+0.012))/2)
+        const half = clamp((incidence+z)/Math.sqrt(2+2*lz))
         const p = row * size + col
         pixels[p * 4 + 3] = 255
         const offset = p * stride
+
         light[offset + LONGITUDE] = (0.5+Math.atan2(x, z)/tau)*width
-        light[offset + SUN] = 0.14+0.96*Math.pow(clamp(-0.68*x+0.46*y+0.31*z+0.12), 1.55)
-        light[offset + RIM] = (0.08+diffuse*0.84)*(Math.exp(-z*13)*1.45+Math.exp(-z*3.7)*0.55)
-        light[offset + GLINT] = Math.exp(-dx*dx*92-dy*dy*36)
-        light[offset + REFLECTION] = 0.27*Math.exp(-dx*dx*19-dy*dy*10)
+        light[offset + SUN] = 0.105+0.105*z+(1.025-0.105*z)*Math.pow(day,0.86)
+        light[offset + RIM] = Math.pow(clamp(incidence),0.65)*(1.16*Math.exp(-z*16)+0.36*Math.exp(-z*4.1))
+        light[offset + GLINT] = incidence > 0 ? Math.pow(half,560) : 0
+        light[offset + REFLECTION] = incidence > 0 ? 0.29*Math.pow(half,72) : 0
         light[offset + DRIFT] = noise(x*6, y*8)*2
       }
       buildWater(row, y)
@@ -192,19 +213,23 @@ function setupPlanet() {
       const swell = waves(8*u, 30*v, 4)
       chop[i] = mix(chop[i], waves(u*66+swell*2, v*310+swell*6, 3)*0.78+0.3*(grain()-0.5), weight)
       ocean[i] = mix(ocean[i], clamp(0.34+0.68*waves(u*2, v*2, 5)+0.15*swell), weight)
+
       let a = u*0.84+v*0.54
       let b = v*0.84-u*0.54
+
       for (let f=2; f<=64; f*=2) {
         const strength=settings.turbulence/f
         const shift = noise(a*f+12, b*f)*strength
         b += noise(a*f, b*f+37)*strength
         a += shift
       }
+
       const spin = 3.8*Math.exp(-14*((a-0.26)**2+(b-0.06)**2))
       const c = Math.cos(spin), s = Math.sin(spin)
       const t = (a-0.26)*c-(b-0.06)*s+0.26
       b = (a-0.26)*s+(b-0.06)*c+0.06
       a = t
+
       const stream = b-0.39*a+0.085*Math.sin(9*a)+0.04*swell
       const ribbon = Math.exp(-stream*stream*50)*(0.64+0.23*Math.sin(stream*108+waves(a*6, b*8, 4)*6))
       const mist = waves(a*4+2, b*10, 7)
@@ -231,43 +256,52 @@ function setupPlanet() {
       const flowTime = time*Math.round(cycles*0.48)
       const rippleTime = time*Math.round(cycles*1.16)
       const tideTime = time*Math.round(cycles*0.4)
+
       for (let row=0; row<size; row++) {
         const base = row*width
         const flow = width*0.0025*Math.sin(flowTime+row*12/size)*tilt[row]
         const ripple = width*0.0018*Math.sin(rippleTime+row*37/size)
         const tide = width*0.0014*Math.sin(tideTime+row*5/size)
         const end = Math.min(columns, size - starts[row])
+
         for (let col = starts[row]; col < end; col++) {
           const p = row * size + col
           const offset = p * stride
           const lon = light[offset + LONGITUDE]-turn
           const local = light[offset + DRIFT]
           const water = lon+flow+local*tide
+
           const wave = sample(chop, base, water+ripple+phase*local)*0.82+
                        sample(chop, base, water-ripple+cross*local+13)*0.52
+
           const colour = clamp(sample(ocean, base, water)+0.16*wave)
           const cloud = clamp(sample(foam, base, lon+2*flow-tide*local)+0.08*wave)
           let shine = light[offset + REFLECTION]
+
           if (light[offset + GLINT]) {
             const glint = clamp(0.55 + wave * 1.6)
-            shine += light[offset + GLINT] * (0.19 + glint*glint*glint*glint*glint * 1.36)
+            shine += light[offset + GLINT] * (0.27 + glint*glint*glint*glint * 1.14)
           }
+
           const sun = light[offset + SUN]
           const rim = light[offset + RIM]
-          const sea = (1-cloud)*sun
+          const shadow = sample(foam,base,lon+2*flow-tide*local-width*.0016)
+          const sea = (1-cloud)*sun*(1-0.32*Math.max(0,shadow-cloud))
           const scatter = 0.09*sea+rim
-          const spec = 245 * shine * sea
+          const spec = 255 * shine * sea
           const lit = sea*(1+0.16*wave)
           const crest = cloud*sun
-          pixels[p*4] = mix(dark[0], blue[0], colour)*lit+83*scatter+spec+white[0]*crest
-          pixels[p*4+1] = mix(dark[1], blue[1], colour)*lit+189*scatter+spec+white[1]*crest
-          pixels[p*4+2] = mix(dark[2], blue[2], colour)*lit+240*scatter+spec+white[2]*crest
+
+          pixels[p*4] = 1+mix(dark[0], blue[0], colour)*lit+83*scatter+1.12*spec+white[0]*crest
+          pixels[p*4+1] = 4+mix(dark[1], blue[1], colour)*lit+189*scatter+spec+white[1]*crest
+          pixels[p*4+2] = 10+mix(dark[2], blue[2], colour)*lit+240*scatter+spec+white[2]*crest
         }
       }
       context.putImageData(frame, 0, 0, 0, 0, columns, size)
     }
 
     let row = 0
+
     function buildBatch() {
       const deadline = performance.now() + settings.buildBudgetMs
       do {
@@ -299,6 +333,7 @@ function setupPlanet() {
 
   function tick(now) {
     const ready = pending?.buildBatch()
+
     if (ready) {
       surface = pending
       pending = null
@@ -306,6 +341,7 @@ function setupPlanet() {
     }
 
     const delta = now - last
+
     if (surface && (ready || (!reduced.matches && delta >= 1000 / settings.framesPerSecond - 1))) {
       if (!reduced.matches) elapsed += delta / 1000
       last = now
@@ -327,15 +363,18 @@ function setupPlanet() {
   }
 
   new ResizeObserver(drawStars).observe(document.getElementById('stars'))
+
   new IntersectionObserver(([entry]) => {
     visible = entry.isIntersecting
     resume()
   }).observe(globe)
+
   const layout = new ResizeObserver(() => {
     if (!visible || document.hidden) return
     measure()
     if (surface && reduced.matches) surface.render(elapsed, visibleFraction)
   })
+
   layout.observe(globe)
   layout.observe(document.querySelector('.hero'))
   document.addEventListener('visibilitychange', resume)
