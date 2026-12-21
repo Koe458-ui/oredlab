@@ -5,31 +5,44 @@
   width: 100%;
   height: 100svh;
 }
+
 .orb {
   position: relative;
   width: var(--diameter);
   aspect-ratio: 1;
   border-radius: 50%;
-  background: #061e2a;
-  box-shadow: 0 0 8px #46e4ff55, 0 0 64px #188fc733;
+  isolation: isolate;
 }
+
+.orb::before {
+  content: "";
+  position: absolute;
+  inset: -6%;
+  z-index: -1;
+  background: radial-gradient(
+    circle closest-side at 50% 50%,
+    #97daffb8 83.93%,
+    #56baff35 84.88%,
+    transparent 89.2%
+  );
+  transform: translate(-2.4%, 1.01%);
+  pointer-events: none;
+}
+
 #planet {
+  background: #01040a;
   display: block;
   width: 100%;
   height: 100%;
   clip-path: circle(50%);
 }
-.orb::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: 50%;
-  box-shadow: inset 0 0 0 1px #8cecff59;
-  pointer-events: none;
-}
+
 @media not ((min-width: 1024px) and (hover: hover) and (pointer: fine)) {
   @media not ((min-width: 1200px) and (orientation: landscape)) {
-    :root { --diameter: min(154vw, 82svh); }
+    :root {
+      --diameter: min(154vw, 82svh);
+    }
+
     .orb {
       position: absolute;
       z-index: -1;
@@ -37,15 +50,27 @@
       top: 50svh;
       transform: translateY(-50%);
     }
+
     @media (orientation: portrait) {
-      .orb { z-index: -2; }
+      .orb {
+        z-index: -2;
+      }
     }
+
     @media (orientation: landscape) {
-      :root { --diameter: min(72vw, 112svh); }
-      .orb { right: calc(var(--diameter) * -.5); }
+      :root {
+        --diameter: min(72vw, 112svh);
+      }
+
+      .orb {
+        right: calc(var(--diameter) * -.5);
+      }
     }
   }
 }
+
 @media (min-width: 1024px) and (hover: hover) and (pointer: fine), (min-width: 1200px) and (orientation: landscape) {
-  :root { --diameter: min(41vw, 69svh); }
+  :root {
+    --diameter: min(41vw, 69svh);
+  }
 }
