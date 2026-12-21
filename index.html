@@ -1,1 +1,229 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>OREDLAB</title>
+  <link rel="stylesheet" href="css/shared.css">
+  <link rel="stylesheet" href="css/menu.css">
+  <link rel="stylesheet" href="css/home.css">
+  <link rel="stylesheet" href="css/planet.css">
+  <link rel="stylesheet" href="css/about.css">
+  <link rel="stylesheet" href="css/models.css">
+  <link rel="stylesheet" href="css/faq.css">
+  <link rel="stylesheet" href="css/footer.css">
+  <link rel="stylesheet" href="css/dialogs.css">
+  <script defer src="main.js"></script>
+</head>
+<body id="home">
+  <header>
+    <div class="brand">OREDLAB</div>
+    <button class="toggle" aria-label="Menu" aria-expanded="false" aria-controls="navigation">
+      <svg width="26" height="26" viewBox="0 0 26 26" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+        <path d="M1 5h24M1 13h24M1 21h24"/>
+        <path d="M4 4l18 18M4 22L22 4"/>
+      </svg>
+    </button>
+    <nav id="navigation" aria-label="Main">
+      <button data-panel="download">Download</button>
+      <button data-panel="train">Train</button>
+      <button data-panel="more">More</button>
+    </nav>
+  </header>
+  <main>
+    <section class="hero" aria-label="Ored">
+      <canvas id="stars" aria-hidden="true"></canvas>
+      <div class="orb">
+        <canvas width="224" height="224" id="planet" role="img" aria-label="A turquoise ocean planet in space"></canvas>
+      </div>
+      <h1>Independent<br>Locally<br>Trainable</h1>
+      <div class="intro">
+        <p>Train your own<br>AI model, customize it<br>and make it your companion</p>
+        <a class="view" href="#about">View more</a>
+      </div>
+    </section>
 
+    <section class="page-section" id="about" aria-labelledby="about-title" tabindex="-1">
+      <div class="panel about-card">
+        <div class="about-opening">
+          <span class="label">About Ored</span>
+          <h2 id="about-title">An AI you can train<br> on your own computer.</h2>
+        </div>
+        <div class="photos">
+          <div class="photo"></div>
+          <div class="photo" id="photo-2"></div>
+        </div>
+        <div class="about-copy">
+          <p class="lead">Ored learns from <mark>your examples.</mark> Teach it to give a <mark>quick hint</mark> or walk you through a problem <mark>step by step.</mark></p>
+          <p>Start with a few questions and write the answers you’d like to hear. After training, try a question Ored hasn’t seen and see how it responds.</p>
+          <ul>
+            <li>Choose your training data</li>
+            <li>Run training locally</li>
+            <li>Save checkpoints to compare results</li>
+          </ul>
+          <button class="learn" data-panel="train">Explore training</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="page-section" id="models" aria-labelledby="models-title" tabindex="-1">
+      <div class="panel model-panel">
+        <h2 id="models-title">Explore the Ored model family.<br>Choose a model that fits your needs.</h2>
+        <div class="model-grid">
+          <button class="model-box" aria-haspopup="dialog">
+            <img loading="lazy" src="models/icons/pulsar.svg" alt="">
+            <span>Pulsar</span>
+          </button>
+          <button class="model-box" aria-haspopup="dialog">
+            <img loading="lazy" src="models/icons/quasar.svg" alt="">
+            <span>Quasar</span>
+          </button>
+          <button class="model-box" aria-haspopup="dialog">
+            <img loading="lazy" src="models/icons/magnetar.svg" alt="">
+            <span>Magnetar</span>
+          </button>
+          <button class="model-box" aria-haspopup="dialog">
+            <img loading="lazy" src="models/icons/nebula.svg" alt="">
+            <span>Nebula</span>
+          </button>
+          <button class="model-box" aria-haspopup="dialog">
+            <img loading="lazy" src="models/icons/sirius.svg" alt="">
+            <span>Sirius</span>
+          </button>
+          <button class="model-box" aria-haspopup="dialog">
+            <img loading="lazy" src="models/icons/supernova.svg" alt="">
+            <span>Supernova</span>
+          </button>
+          <button class="model-box" aria-haspopup="dialog">
+            <img loading="lazy" src="models/icons/void.svg" alt="">
+            <span>Void</span>
+          </button>
+          <button class="model-box" aria-haspopup="dialog">
+            <img loading="lazy" src="models/icons/eclipse.svg" alt="">
+            <span>Eclipse</span>
+          </button>
+          <button class="model-box" aria-haspopup="dialog">
+            <img loading="lazy" src="models/icons/orion.svg" alt="">
+            <span>Orion</span>
+          </button>
+          <button class="model-box" aria-haspopup="dialog">
+            <img loading="lazy" src="models/icons/blazer.svg" alt="">
+            <span>Blazer</span>
+          </button>
+          <button class="model-box" aria-haspopup="dialog">
+            <img loading="lazy" src="models/icons/protostar.svg" alt="">
+            <span>Protostar</span>
+          </button>
+          <button class="model-box" aria-haspopup="dialog">
+            <img loading="lazy" src="models/icons/horizon.svg" alt="">
+            <span>Horizon</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <dialog id="model-preview" aria-labelledby="model-name">
+      <img id="model-symbol" alt="">
+      <h2 id="model-name"></h2>
+      <form method="dialog"><button>Close</button></form>
+    </dialog>
+
+    <section class="page-section" id="faq" aria-labelledby="faq-title">
+      <div class="panel faq-panel">
+        <h2 id="faq-title">Questions, answered</h2>
+        <div class="questions">
+          <details name="ored-faq">
+            <summary>What is Ored?</summary>
+            <p class="answer"></p>
+          </details>
+          <details name="ored-faq">
+            <summary>Which Ored model should I choose?</summary>
+            <p class="answer"></p>
+          </details>
+          <details name="ored-faq">
+            <summary>What hardware do I need to run Ored?</summary>
+            <p class="answer"></p>
+          </details>
+          <details name="ored-faq">
+            <summary>How do I train Ored on my own data?</summary>
+            <p class="answer"></p>
+          </details>
+          <details name="ored-faq">
+            <summary>Can I customize how Ored responds?</summary>
+            <p class="answer"></p>
+          </details>
+          <details name="ored-faq">
+            <summary>Can I use Ored offline?</summary>
+            <p class="answer"></p>
+          </details>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer id="footer">
+    <div class="footer-panel">
+      <div class="footer-columns">
+        <div class="footer-brand">
+          <svg width="54" height="54" viewBox="0 0 54 54" aria-hidden="true">
+            <path fill="#2166ff" d="M2 26A25 25 0 0 1 52 26H39a12 12 0 0 0-24 0Z"/>
+            <path fill="#cef76b" d="M52 29A25 25 0 0 1 2 29H15a12 12 0 0 0 24 0Z"/>
+          </svg>
+          <p>Train Ored on your own computer and shape how it responds.</p>
+          <a href="https://oredlab.com">oredlab.com</a>
+        </div>
+        <div class="footer-links">
+          <h2>Pages</h2>
+          <a href="#home">Home</a>
+          <a href="#about">About Ored</a>
+          <a href="#models">Models</a>
+          <a href="#faq">FAQ</a>
+        </div>
+        <div class="footer-links">
+          <h2>Get started</h2>
+          <button data-panel="download">Download</button>
+          <button data-panel="train">Train locally</button>
+          <a href="https://github.com/Koe458-ui/oredlab/releases">Releases</a>
+        </div>
+        <div class="footer-links">
+          <h2>Project</h2>
+          <a href="https://github.com/Koe458-ui/oredlab">GitHub</a>
+          <a href="https://github.com/Koe458-ui/oredlab#readme">README</a>
+          <a href="https://github.com/Koe458-ui">Creator</a>
+        </div>
+      </div>
+      <div class="footer-base">
+        <span>© 2026 OREDLAB</span>
+        <a href="#home">Back to top</a>
+      </div>
+    </div>
+  </footer>
+
+  <dialog id="download" aria-labelledby="download-title">
+    <h2 id="download-title">Download Ored</h2>
+    <p>Get the source code to work on Ored locally. Check the releases page for trained models as they become available.</p>
+    <a href="https://github.com/Koe458-ui/oredlab/archive/refs/heads/main.zip">Download source code (.zip)</a>
+    <a href="https://github.com/Koe458-ui/oredlab/releases">Check releases</a>
+    <form method="dialog"><button>Close</button></form>
+  </dialog>
+
+  <dialog id="train" aria-labelledby="train-title">
+    <h2 id="train-title">Train locally</h2>
+    <p>Start with a small set of example conversations in the style you want. Keep some examples separate so you can test how the model responds to new prompts.</p>
+    <p>Use the training code on your computer and save a checkpoint before changing your settings.</p>
+    <a href="https://github.com/Koe458-ui/oredlab">Explore the source code</a>
+    <form method="dialog"><button>Close</button></form>
+  </dialog>
+
+  <dialog id="more" aria-labelledby="more-title">
+    <h2 id="more-title">About OREDLAB</h2>
+    <p>Ored is an independent AI model designed to run on your computer. Train it with examples of how you want it to respond, from short study hints to detailed explanations.</p>
+    <a href="#about">About Ored</a>
+    <a href="#models">Models</a>
+    <a href="#faq">Frequently asked questions</a>
+    <a href="#footer">Project links</a>
+    <a href="https://github.com/Koe458-ui/oredlab#readme">Read about the project</a>
+    <form method="dialog"><button>Close</button></form>
+  </dialog>
+</body>
+</html>
