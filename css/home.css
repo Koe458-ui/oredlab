@@ -1,0 +1,76 @@
+.hero {
+  isolation: isolate;
+  position: relative;
+  box-sizing: border-box;
+}
+h1 {
+  font-weight: 400;
+  letter-spacing: -.055em;
+  margin: 0;
+}
+.view {
+  font-size: max(1rem, 1.1vw);
+  display: inline-block;
+  text-decoration: none;
+  background: #f5fafc;
+  color: #08121b;
+  padding: .85em 2em;
+  transition: background-color .18s;
+}
+.view:hover { background: #a6ebf6; }
+@media not ((min-width: 1024px) and (hover: hover) and (pointer: fine)) {
+  @media not ((min-width: 1200px) and (orientation: landscape)) {
+    .hero {
+      min-height: 100svh;
+      padding: max(5.5rem, 14svh) var(--gutter) 2rem;
+      overflow: hidden;
+    }
+    h1 {
+      font-size: clamp(1.875rem, 10.2vw, 4.4rem);
+      line-height: 1;
+    }
+    .intro {
+      font-size: clamp(1rem, 4.55vw, 1.4rem);
+      letter-spacing: -.015em;
+      line-height: 1.4;
+    }
+    .intro p { margin: 1.3em 0; width: 51vw; overflow-wrap: break-word; }
+    @media (orientation: portrait) {
+      .hero::before {
+        content: "";
+        position: absolute;
+        inset: 0;
+        z-index: -1;
+        pointer-events: none;
+        background: radial-gradient(ellipse 63vw 32svh at 18% 37%, #03070eee, #03070e99 55%, transparent 100%);
+      }
+      h1, .intro p { text-shadow: 0 1px 5px #020913; }
+    }
+    @media (orientation: landscape) {
+      .hero { padding-block: max(4.6rem, 17svh) 2rem; }
+      h1 { font-size: clamp(2rem, 6vw, 4rem); }
+      .intro { font-size: clamp(1rem, 2.4vw, 1.3rem); }
+      .intro p { margin: 1em 0; }
+    }
+  }
+}
+@media (min-width: 1024px) and (hover: hover) and (pointer: fine), (min-width: 1200px) and (orientation: landscape) {
+  .hero { height: 100svh; display: grid; place-items: center; }
+  h1, .intro {
+    position: absolute;
+    top: 49%;
+    transform: translateY(-50%);
+  }
+  h1 {
+    left: var(--gutter);
+    font-size: min(4.1vw, 10svh);
+    line-height: 1.025;
+  }
+  .intro {
+    left: 74.5vw;
+    font-size: max(1rem, 1.48vw);
+    line-height: 1.38;
+    letter-spacing: -.022em;
+  }
+  .intro p { margin: 0 0 1.28em; }
+}

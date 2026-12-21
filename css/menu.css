@@ -1,0 +1,50 @@
+header {
+  display: flex;
+  align-items: center;
+  position: absolute;
+  z-index: 1;
+  inset: var(--top) var(--gutter) auto;
+  justify-content: space-between;
+}
+.brand {
+  font-size: clamp(1.15rem, 1.55vw, 2.4rem);
+  font-weight: 600;
+  letter-spacing: .065em;
+}
+nav button { font-size: max(1rem, 1.1vw); }
+nav button:hover { color: var(--link-hover); }
+@media not ((min-width: 1024px) and (hover: hover) and (pointer: fine)) {
+  @media not ((min-width: 1200px) and (orientation: landscape)) {
+    nav { display: none; }
+    .toggle {
+      width: 44px;
+      margin-right: -9px;
+      display: grid;
+      place-items: center;
+    }
+    .toggle[aria-expanded="false"] path:last-child,
+    .toggle[aria-expanded="true"] path:first-child { display: none; }
+    .toggle[aria-expanded="true"] + nav {
+      display: grid;
+      position: absolute;
+      right: 0;
+      top: calc(100% + .5rem);
+      width: min(13rem, 88vw);
+      max-height: calc(100dvh - var(--top) - 5rem);
+      overflow: auto;
+      background: #08141ff7;
+      border: 1px solid var(--menu-border);
+      box-shadow: 0 14px 36px #0005;
+    }
+    nav button {
+      text-align: left;
+      min-height: 52px;
+      padding: 0 1.25rem;
+    }
+    nav button + button { border-top: 1px solid #ffffff20; }
+  }
+}
+@media (min-width: 1024px) and (hover: hover) and (pointer: fine), (min-width: 1200px) and (orientation: landscape) {
+  .toggle { display: none; }
+  nav { display: flex; align-items: center; gap: 3.1vw; }
+}
