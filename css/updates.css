@@ -1,0 +1,102 @@
+#updates-title {
+  margin: 0 0 .8em;
+  font-size: clamp(2rem, 3.8vw, 4rem);
+  letter-spacing: -.055em;
+  line-height: 1.1;
+}
+.updates-list {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  background: white;
+  border: 1px solid #dcdde0;
+}
+.update {
+  --pad: clamp(1rem, 1.45vw, 1.5rem);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  color: #16171a;
+}
+.update + .update { border-left: 1px solid #dcdde0; }
+.update-date {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 1rem var(--pad);
+  letter-spacing: .04em;
+}
+.update-date::after {
+  content: "";
+  width: 4px;
+  height: 4px;
+  margin-right: 9px;
+  background: #bcbfc5;
+  box-shadow: -9px 0 #bcbfc5, 9px 0 #bcbfc5;
+}
+.update img {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+}
+.update-category {
+  display: flex;
+  align-items: center;
+  gap: .55rem;
+  margin: 1.4rem var(--pad) 0;
+  font-size: .8rem;
+  letter-spacing: .05em;
+  color: #555961;
+}
+.update-category::before {
+  content: "";
+  width: .55rem;
+  height: .55rem;
+  background: #e32323;
+}
+.update h3 {
+  margin: 1rem var(--pad) 0;
+  font-size: clamp(1.16rem, 1.48vw, 1.4rem);
+  font-weight: 500;
+  letter-spacing: -.025em;
+  line-height: 1.28;
+}
+.update p {
+  margin: .85rem var(--pad) 1.3rem;
+  color: #60636b;
+  line-height: 1.5;
+}
+.update button {
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+  align-self: start;
+  margin: auto var(--pad) 1rem;
+  font-size: .82rem;
+  font-weight: 600;
+}
+.update button span {
+  display: grid;
+  place-items: center;
+  width: 1.55rem;
+  height: 1.55rem;
+  color: white;
+  background: #d62121;
+  font-size: 1.1rem;
+}
+.update button:hover span { background: #171920; }
+.updates-list:focus-visible, .update button:focus-visible {
+  outline: 2px solid var(--action);
+  outline-offset: -2px;
+}
+@media (max-width: 1100px) {
+  .updates-list {
+    grid-template-columns: none;
+    grid-auto-flow: column;
+    grid-auto-columns: min(88%, 21rem);
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x mandatory;
+    scrollbar-width: thin;
+  }
+  .update { scroll-snap-align: start; }
+}
