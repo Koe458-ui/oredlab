@@ -56,7 +56,7 @@ def read_facts(directory: str | Path) -> list[dict[str, str]]:
     if not path.exists():
         raise RecallError(
             f"{path} not found, so there is nothing to score.\n"
-            f"Write a corpus first:  python scripts/generate_facts.py"
+            "Write a corpus first: python scripts/generate_facts.py --config CONFIG --facts FILE"
         )
     return json.loads(path.read_text(encoding="utf-8")).get("facts", [])
 

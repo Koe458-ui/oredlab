@@ -6,7 +6,6 @@ from pathlib import Path
 import pytest
 from ored.data.corpus import read_corpus
 from ored.data.facts import (
-    DEFAULT_FACTS,
     Fact,
     FactsError,
     FactSpec,
@@ -17,8 +16,6 @@ from ored.data.facts import (
     repeats_by_split,
 )
 from ored.data.facts import main as facts_main
-
-CONFIGS = Path(__file__).resolve().parent.parent / "configs"
 
 
 @pytest.fixture()
@@ -142,10 +139,10 @@ def test_categories_and_longest_line_are_reported():
     assert spec.longest_line == len("What is a verb? A doing word.")
 
 
-def test_the_shipped_facts_file_loads():
-    loaded = load_facts(CONFIGS / "facts.yaml")
+def test_load_facts_from_yaml(facts_file):
+    loaded = load_facts(facts_file)
 
-    assert len(loaded.facts) > 100
+    assert len(loaded.facts) == 2
     assert all(fact.answer for fact in loaded.facts)
     assert len(set(loaded.subjects)) == len(loaded.facts)
 
@@ -217,13 +214,13 @@ def test_repeats_must_be_positive(tiny_lm_cfg, spec):
         generate_fact_corpus(tiny_lm_cfg, spec, repeats=0)
 
 
-def test_the_cli_writes_a_corpus_from_the_shipped_facts(tiny_lm_cfg, tmp_path):
+def test_the_cli_writes_a_corpus_from_yaml(facts_file, tmp_path):
     exit_code = facts_main(
         [
             "--config",
             str(Path(__file__).resolve().parent / "configs" / "language_model.yaml"),
             "--facts",
-            DEFAULT_FACTS,
+            str(facts_file),
             "--repeats",
             "3",
             "--set",
@@ -237,8 +234,7 @@ def test_the_cli_writes_a_corpus_from_the_shipped_facts(tiny_lm_cfg, tmp_path):
 
     assert exit_code == 0
     train = read_corpus(tmp_path / "corpus", "train")
-    shipped = load_facts(DEFAULT_FACTS)
-    assert shipped.facts[0].line() in train
+    assert all(fact.line() in train for fact in load_facts(facts_file).facts)
 
 
 def test_the_cli_reports_a_missing_facts_file(tmp_path):

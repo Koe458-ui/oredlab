@@ -41,7 +41,7 @@ server-side secrets: never put them in a browser, a public asset or Git.
   validate                     check every row (or a selection) and list problems
   add --type qna ...           add one row (unverified unless --verified)
   import rows.jsonl            add many rows; refuses exact duplicates
-  import-facts                 add every question in configs/facts.yaml (tag "facts")
+  import-facts FILE            add every question from a YAML file (tag "facts")
   export --dataset-tag T       write the selected rows to a .jsonl file
   snapshot --dataset-tag T     take (or reuse) the immutable training snapshot
   pull --dataset-tag T --snapshot HASH   download a snapshot taken elsewhere
@@ -513,8 +513,8 @@ def build_parser() -> argparse.ArgumentParser:
         help="insert the new rows and list the ones that already exist",
     )
 
-    p = sub.add_parser("import-facts", help="add every question in configs/facts.yaml")
-    p.add_argument("file", nargs="?", default="configs/facts.yaml")
+    p = sub.add_parser("import-facts", help="add every question from a YAML file")
+    p.add_argument("file", help="path to a YAML facts file")
     p.add_argument(
         "--tag", default="facts", help="dataset_tag for the rows (default facts)"
     )

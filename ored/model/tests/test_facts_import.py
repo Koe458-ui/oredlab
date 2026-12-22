@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from pathlib import Path
-
 import pytest
 import yaml
 from ored.data.facts_import import (
@@ -12,12 +10,10 @@ from ored.data.facts_import import (
 )
 from ored.data.training_data import CATEGORIES, check_record, group_key, split_of
 
-FACTS = Path(__file__).resolve().parent.parent / "configs" / "facts.yaml"
 
-
-def test_every_fact_in_the_repository_becomes_a_valid_row():
-    facts = yaml.safe_load(FACTS.read_text(encoding="utf-8"))["facts"]
-    rows = facts_to_rows(FACTS)
+def test_every_input_fact_becomes_a_valid_row(facts_file):
+    facts = yaml.safe_load(facts_file.read_text(encoding="utf-8"))["facts"]
+    rows = facts_to_rows(facts_file)
     assert len(rows) == len(facts)
     assert all(check_record(r).ok and not check_record(r).warnings for r in rows)
     assert {r.type for r in rows} == {"qna"}
@@ -125,19 +121,21 @@ def test_unmapped_categories_and_duplicates_are_refused(tmp_path):
         facts_to_rows(path)
 
 
-def test_import_command_dry_run_writes_nothing(caplog):
+def test_import_command_dry_run_writes_nothing(caplog, facts_file):
     from ored.learning import InMemoryStore
     from ored.learning.training_data_cli import main
 
-    total = len(yaml.safe_load(FACTS.read_text(encoding="utf-8"))["facts"])
+    total = len(yaml.safe_load(facts_file.read_text(encoding="utf-8"))["facts"])
     store = InMemoryStore()
     caplog.set_level("INFO")
-    assert main(["import-facts", str(FACTS), "--dry-run"], store=store) == 0
+    assert main(["import-facts", str(facts_file), "--dry-run"], store=store) == 0
     assert (
         store.count_training_data() == 0 and f"{total} valid, 0 invalid" in caplog.text
     )
-    assert main(["import-facts", str(FACTS)], store=store) == 0
+    assert main(["import-facts", str(facts_file)], store=store) == 0
     assert store.count_training_data() == total
-    assert main(["import-facts", str(FACTS)], store=store) == 2
-    assert main(["import-facts", str(FACTS), "--skip-duplicates"], store=store) == 0
+    assert main(["import-facts", str(facts_file)], store=store) == 2
+    assert (
+        main(["import-facts", str(facts_file), "--skip-duplicates"], store=store) == 0
+    )
     assert store.count_training_data() == total

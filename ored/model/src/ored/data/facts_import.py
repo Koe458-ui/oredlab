@@ -8,7 +8,6 @@ import yaml
 from ored.data.training_data import normalise_fields
 from ored.learning.records import TrainingData
 
-DEFAULT_FACTS = "configs/facts.yaml"
 FACTS_TAG = "facts"
 FACTS_SOURCE = "facts_yaml"
 
@@ -109,7 +108,7 @@ def fact_to_row(
 
 
 def facts_to_rows(
-    path: str | Path = DEFAULT_FACTS,
+    path: str | Path,
     dataset_tag: str = FACTS_TAG,
     verified: bool = True,
 ) -> list[TrainingData]:
