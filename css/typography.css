@@ -1,0 +1,19 @@
+@font-face {
+  font-family: Lora;
+  src: url("../assets/fonts/lora.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+}
+:root {
+  --heading: "Helvetica Neue", Helvetica, sans-serif;
+  --subheading: Helvetica, sans-serif;
+  --paragraph: Lora, serif;
+}
+body, h3, summary, .guide-name, .metric-grid h2 {
+  font-family: var(--subheading);
+}
+h1, h2 { font-family: var(--heading); }
+p, .guide-description, .about-copy li, .model-questions dd {
+  font-family: var(--paragraph);
+}
+code { font-family: inherit; }
