@@ -49,3 +49,22 @@ def tiny_lm_cfg(tmp_path):
 def tiny_corpus(tiny_lm_cfg):
     generate_corpus(tiny_lm_cfg)
     return tiny_lm_cfg
+
+
+@pytest.fixture()
+def facts_file(tmp_path):
+    path = tmp_path / "questions.yaml"
+    path.write_text(
+        """facts:
+  - id: 1
+    category: geography
+    question: What is the capital of Peru?
+    answer: Lima.
+  - id: 2
+    category: mathematics
+    question: What is 3 + 4?
+    answer: "7."
+""",
+        encoding="utf-8",
+    )
+    return path

@@ -16,7 +16,6 @@ from ored.utils.logging_utils import get_logger, section
 
 logger = get_logger(__name__)
 
-DEFAULT_FACTS = "configs/facts.yaml"
 PLACEHOLDER = "{subject}"
 TERMINATORS = ".?!"
 SUBJECTS_LISTED = 20
@@ -101,12 +100,11 @@ class FactSpec:
         )
 
 
-def load_facts(path: str | Path = DEFAULT_FACTS) -> FactSpec:
+def load_facts(path: str | Path) -> FactSpec:
     path = Path(path)
     if not path.exists():
         raise FactsError(
-            f"facts file not found: {path}\n"
-            f"Copy {DEFAULT_FACTS} and list what Ored should be able to answer."
+            f"facts file not found: {path}\nProvide a YAML file with a facts list."
         )
 
     raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
@@ -204,11 +202,11 @@ def load_fact_subjects(directory: str | Path) -> list[str]:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Write the corpus with a set of questions Ored should answer.",
-        epilog="Edit configs/facts.yaml, then run this with --config.",
+        epilog="Each fact needs an answer and a question or subject.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument("--config", required=True)
-    parser.add_argument("--facts", default=DEFAULT_FACTS)
+    parser.add_argument("--facts", required=True, help="path to a YAML facts file")
     parser.add_argument(
         "--repeats",
         type=int,
