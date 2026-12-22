@@ -1,15 +1,7 @@
 #footer {
-  background: #1764ff;
-  color: #cdd0d6;
-  padding: clamp(1.75rem, 4vw, 4rem) clamp(.8rem, 1.6vw, 2rem);
-}
-.footer-panel {
-  box-sizing: border-box;
-  margin: auto;
-  max-width: 1500px;
-  padding: 7.5% 7.5% 5%;
-  border-radius: clamp(1.4rem, 2.5vw, 2.25rem);
   background: #1c2029;
+  color: #cdd0d6;
+  padding-inline: var(--section-inset);
 }
 .footer-columns {
   display: grid;
@@ -49,15 +41,14 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-top: 8%;
+  margin-top: clamp(2rem, 5vw, 5rem);
   border-top: 1px solid #363b45;
-  padding-top: 4%;
+  padding-top: 1.5rem;
   font-size: .9rem;
 }
 @media (max-width: 850px) {
   .footer-columns { grid-template-columns: 1fr 1fr; gap: 1.6rem .65rem; }
   .footer-brand { grid-column: 1 / -1; }
-  .footer-panel { padding: 2rem 6%; }
   #footer a, #footer button { min-height: 44px; }
   .footer-links h2 { margin-bottom: .15em; }
   .footer-links:last-child { grid-column: 1 / -1; }
