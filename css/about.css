@@ -3,7 +3,6 @@
   grid-template-columns: 1fr 1fr;
   grid-template-rows: auto 1fr;
   gap: 2.5rem 8%;
-  padding: clamp(2rem, 5vw, 5rem) 4%;
   color: #171920;
 }
 .label {
@@ -39,29 +38,58 @@
 }
 .photo {
   position: absolute;
+  margin: 0;
   width: var(--frame-width);
   aspect-ratio: 360 / 458;
-  background: white;
-  box-shadow: 0 .6rem 1.6rem #1b233519;
-  transform: rotate(-4deg);
-  --mat: 1.4%;
-  --bottom: 6.5%;
-  --paper: #d0d4db;
+  --mat: 4%;
+  --caption: max(2rem, 16%);
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='128' height='128'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.82' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Cpath filter='url(%23n)' opacity='.19' d='M0 0h128v128H0z'/%3E%3C/svg%3E");
+  background: var(--grain), linear-gradient(115deg, #fffefa, #f4f1e9 72%, #fffdf7);
+  border-radius: 1px;
+  box-shadow: inset 0 1px 1px #fff, 0 1px 0 #bdb9b0,
+              1px 2px 3px #241e1838, 3px 9px 14px -5px #241e1840;
+  transform: rotate(-5deg);
 }
-.photo::before {
-  content: "";
+.photo img, .photo::after {
   position: absolute;
-  inset: var(--mat) var(--mat) var(--bottom);
-  background: var(--paper);
+  top: var(--mat);
+  left: var(--mat);
+  width: calc(100% - 2 * var(--mat));
+  height: calc(100% - var(--mat) - var(--caption));
+  border-radius: 1px;
 }
+.photo img {
+  object-fit: cover;
+  filter: saturate(.86) contrast(.95) sepia(.08);
+}
+.photo::after {
+  content: "";
+  background: var(--grain), linear-gradient(130deg, #fff3, transparent 38%, transparent 76%, #fff1);
+  box-shadow: inset 0 1px 3px #1a171671, inset 0 0 1.6rem #20150e38, 0 1px 0 #fff;
+  pointer-events: none;
+}
+.photo figcaption {
+  position: absolute;
+  inset: auto 0 0;
+  height: var(--caption);
+  display: grid;
+  place-items: center;
+  font: bold clamp(.8rem, 1.18vw, 1.1rem) var(--subheading);
+  letter-spacing: .07em;
+  color: #443b36;
+}
+.photo time {
+  transform: rotate(-1.5deg);
+  text-shadow: .4px .3px 1px #664b3538;
+}
+#photo-2 time { transform: rotate(1deg); }
 #photo-2 {
   right: 3.5%;
   top: 7%;
   width: calc(var(--frame-width) * 280 / 360);
   aspect-ratio: 280 / 390;
-  --mat: 1.8%;
-  --bottom: 15%;
-  --paper: #dfe3e7;
+  --mat: 4.5%;
+  --caption: max(2rem, 17%);
   transform: rotate(8deg);
 }
 .about-copy {
@@ -104,20 +132,8 @@
   .about-card {
     grid-template-columns: 100%;
     gap: 2rem;
-    padding: 2rem 5vw;
   }
   .about-opening h2 { font-size: clamp(1.9rem, 7.7vw, 3.5rem); }
-  .photos {
-    display: grid;
-    justify-items: center;
-    gap: 1.4rem;
-    aspect-ratio: auto;
-    --frame-width: min(100%, 360px);
-  }
-  .photo, #photo-2 {
-    position: relative;
-    inset: auto;
-    transform: none;
-  }
+  .photos { width: min(96%, 28rem); }
   .about-copy { grid-area: auto; }
 }

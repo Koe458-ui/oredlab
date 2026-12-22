@@ -1,3 +1,4 @@
+@import "./typography.css";
 :root {
   --accent: #cef76b;
   --action: #135bea;
@@ -9,10 +10,11 @@
   --link-hover: #8bdeee;
   --top: max(1rem, env(safe-area-inset-top));
   --gutter: 5vw;
+  --section-inset: max(1.25rem, 6vw);
+  --section-space: clamp(3.25rem, 7vw, 7rem);
 }
 body {
   margin: 0;
-  font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
   color: #f8fbff;
   background: radial-gradient(ellipse at 66% 26%, #102332, transparent 60%), var(--space);
   overflow-x: hidden;
@@ -30,26 +32,17 @@ button {
 }
 button:focus-visible, a:focus-visible { outline: 2px solid #90deed; outline-offset: 5px; }
 .page-section {
-  display: grid;
-  align-items: center;
-  min-height: 100svh;
-  box-sizing: border-box;
-  padding: 4vw;
+  padding-inline: var(--section-inset);
   background: #fafafa;
   color: var(--ink);
 }
-.panel {
-  box-sizing: border-box;
-  width: min(100%, 1440px);
-  margin: auto;
-  border: 1px solid #dedfe4;
-  border-radius: 2rem;
-  background: var(--surface);
-  box-shadow: 0 1.2rem 3rem #14203910;
+.panel, .footer-panel {
+  max-width: 80rem;
+  margin-inline: auto;
+  padding-block: var(--section-space);
 }
-@media (max-width: 850px) {
-  .page-section { padding: 1rem; }
-  .panel { border-radius: 1.4rem; }
+.page-section + .page-section > .panel {
+  border-top: 2px solid #858891;
 }
 @media (min-width: 1024px) and (hover: hover) and (pointer: fine), (min-width: 1200px) and (orientation: landscape) {
   :root {
